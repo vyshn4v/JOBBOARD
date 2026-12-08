@@ -400,8 +400,9 @@ export function ApplicationDetailsPage({
                     href={detail.jobUrl}
                     target="_blank"
                     rel="noreferrer"
+                    title={detail.jobUrl}
                   >
-                    {detail.jobUrl}
+                    Job Link ↗
                   </a>
                 ) : (
                   '—'
