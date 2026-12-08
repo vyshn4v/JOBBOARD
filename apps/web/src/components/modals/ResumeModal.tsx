@@ -14,7 +14,6 @@ import { ModalDialog } from '../common/ModalDialog.js';
 
 interface ResumeModalProps {
   open: boolean;
-  initialTitle?: string | undefined;
   onClose: () => void;
   onCreated: (resume: ResumeDto) => void;
   onNotify: (message: string, tone?: 'info' | 'error') => void;
@@ -22,7 +21,6 @@ interface ResumeModalProps {
 
 export function ResumeModal({
   open,
-  initialTitle = '',
   onClose,
   onCreated,
   onNotify
@@ -38,14 +36,14 @@ export function ResumeModal({
 
   useEffect(() => {
     if (open) {
-      setTitle(initialTitle);
+      setTitle('');
       setFile(null);
       setDriveUrl('');
       setUploadStage(null);
       setUploadPercent(0);
       setErrorMessage(null);
     }
-  }, [open, initialTitle]);
+  }, [open]);
 
   const handleClose = () => {
     if (submitting) {

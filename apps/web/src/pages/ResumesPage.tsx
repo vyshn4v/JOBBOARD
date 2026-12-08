@@ -48,7 +48,6 @@ export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) 
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'recent' | 'title' | 'version' | 'apps'>('recent');
   const [modalOpen, setModalOpen] = useState(false);
-  const [presetTitle, setPresetTitle] = useState('');
   const [archiveTarget, setArchiveTarget] = useState<ResumeDto | null>(null);
   const [archiving, setArchiving] = useState(false);
 
@@ -111,10 +110,7 @@ export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) 
         <button
           type="button"
           className="btn btn-stripe"
-          onClick={() => {
-            setPresetTitle('');
-            setModalOpen(true);
-          }}
+          onClick={() => setModalOpen(true)}
         >
           + Add resume
         </button>
@@ -240,16 +236,6 @@ export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) 
                       </a>
                       <button
                         type="button"
-                        className="btn-link"
-                        onClick={() => {
-                          setPresetTitle(resume.title);
-                          setModalOpen(true);
-                        }}
-                      >
-                        New version
-                      </button>
-                      <button
-                        type="button"
                         className="btn-link btn-link-danger"
                         aria-label={`Archive ${resume.title} v${resume.version}`}
                         onClick={() => setArchiveTarget(resume)}
@@ -267,7 +253,6 @@ export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) 
 
       <ResumeModal
         open={modalOpen}
-        initialTitle={presetTitle}
         onClose={() => setModalOpen(false)}
         onCreated={async () => {
           await onRefresh();
