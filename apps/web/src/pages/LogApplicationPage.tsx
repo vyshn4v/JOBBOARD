@@ -5,6 +5,7 @@ import {
   createResumeUploadSession,
   uploadFileDirectlyToDrive
 } from '../api/resumesApi.js';
+import { LocationPicker } from '../components/common/LocationPicker.js';
 import {
   ALLOWED_RESUME_MIME_TYPES,
   APPLICATION_STATUSES,
@@ -502,15 +503,12 @@ export function LogApplicationPage({
               />
             </div>
 
-            <div className="field span-two">
-              <label htmlFor="job-location">Role Location</label>
-              <input
-                id="job-location"
-                name="location"
-                type="text"
-                placeholder="e.g. Bengaluru / Remote"
+            <div className="span-two">
+              <LocationPicker
+                idPrefix="job-location"
+                legend="Role Location"
                 value={location}
-                onChange={(e) => setLocation(e.target.value)}
+                onChange={setLocation}
               />
             </div>
 
@@ -651,18 +649,6 @@ export function LogApplicationPage({
               </div>
 
               <div className="field">
-                <label htmlFor="new-company-location">Location</label>
-                <input
-                  id="new-company-location"
-                  name="newCompanyLocation"
-                  type="text"
-                  placeholder="e.g. Bengaluru / Remote"
-                  value={newCompanyLocation}
-                  onChange={(e) => setNewCompanyLocation(e.target.value)}
-                />
-              </div>
-
-              <div className="field">
                 <label htmlFor="new-company-website">Company Website URL</label>
                 <input
                   id="new-company-website"
@@ -679,6 +665,15 @@ export function LogApplicationPage({
                 <span id="new-company-website-error" className="error-msg">
                   Enter a valid URL starting with https:// or http://.
                 </span>
+              </div>
+
+              <div className="span-two">
+                <LocationPicker
+                  idPrefix="new-company-location"
+                  legend="Location"
+                  value={newCompanyLocation}
+                  onChange={setNewCompanyLocation}
+                />
               </div>
             </div>
           )}

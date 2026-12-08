@@ -31,6 +31,11 @@ import {
   UpdateJobApplicationUseCase,
   UpdateJobStatusUseCase
 } from '../../application/useCases/jobs/JobApplicationUseCases.js';
+import {
+  ListCitiesUseCase,
+  ListCountriesUseCase,
+  ListStatesUseCase
+} from '../../application/useCases/locations/LocationUseCases.js';
 import { CreateResumeUploadSessionUseCase } from '../../application/useCases/resumes/CreateResumeUploadSessionUseCase.js';
 import { EnsureDriveFolderUseCase } from '../../application/useCases/resumes/EnsureDriveFolderUseCase.js';
 import {
@@ -52,6 +57,7 @@ import type { WebsiteRepository } from '../../domain/repositories/WebsiteReposit
 import type { DatabaseHealthPort } from '../../domain/services/DatabaseHealthPort.js';
 import type { DriveStoragePort } from '../../domain/services/DriveStoragePort.js';
 import type { GoogleOAuthPort } from '../../domain/services/GoogleOAuthPort.js';
+import type { LocationCatalogPort } from '../../domain/services/LocationCatalogPort.js';
 import { loadEnv, type AppEnv } from '../../infrastructure/config/env.js';
 import { createPgPool, PgDatabaseHealthAdapter } from '../../infrastructure/db/pool.js';
 import { PgAuthSessionRepository } from '../../infrastructure/db/repositories/PgAuthSessionRepository.js';
@@ -63,6 +69,7 @@ import { PgUserRepository } from '../../infrastructure/db/repositories/PgUserRep
 import { PgWebsiteRepository } from '../../infrastructure/db/repositories/PgWebsiteRepository.js';
 import { GoogleDriveClient } from '../../infrastructure/google/GoogleDriveClient.js';
 import { GoogleOAuthClient } from '../../infrastructure/google/GoogleOAuthClient.js';
+import { CountryStateCityClient } from '../../infrastructure/location/CountryStateCityClient.js';
 import { AesGcmCipher } from '../../infrastructure/security/AesGcmCipher.js';
 import { CookieSigner } from '../../infrastructure/security/CookieSigner.js';
 import { sendJson, type HttpContext } from './context.js';
@@ -72,6 +79,7 @@ import { createDriveController } from './controllers/driveController.js';
 import { createHealthController } from './controllers/healthController.js';
 import { createHrController } from './controllers/hrController.js';
 import { createJobController } from './controllers/jobController.js';
+import { createLocationController } from './controllers/locationController.js';
 import { createResumeController } from './controllers/resumeController.js';
 import { createWebsiteController } from './controllers/websiteController.js';
 import { createRequireAuth } from './middleware/requireAuth.js';
@@ -101,6 +109,7 @@ export interface AppServerOverrides {
   jobs?: JobApplicationRepository | undefined;
   googleOAuth?: GoogleOAuthPort | undefined;
   driveStorage?: DriveStoragePort | undefined;
+  locationCatalog?: LocationCatalogPort | undefined;
   staticDir?: string | null | undefined;
 }
 
@@ -130,6 +139,8 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
         : 'https://www.googleapis.com/auth/drive.file'
     });
   const driveStorage = overrides.driveStorage ?? new GoogleDriveClient();
+  const locationCatalog =
+    overrides.locationCatalog ?? new CountryStateCityClient(env.countryStateCityApiKey ?? '');
 
   const tokenCipher = new AesGcmCipher(env.sessionSecret);
   const cookieSigner = new CookieSigner(env.sessionSecret);
@@ -216,6 +227,12 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     googleRedirectUri: env.googleRedirectUri
   });
 
+  const locationController = createLocationController({
+    listCountries: new ListCountriesUseCase(locationCatalog),
+    listStates: new ListStatesUseCase(locationCatalog),
+    listCities: new ListCitiesUseCase(locationCatalog)
+  });
+
   const requireAuth = createRequireAuth(validateSession, cookieSigner);
   const router = new HttpRouter();
 
@@ -262,6 +279,18 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   router.register('PATCH', '/api/jobs/:id', requireAuth(jobController.update));
   router.register('PATCH', '/api/jobs/:id/status', requireAuth(jobController.updateStatus));
   router.register('PATCH', '/api/jobs/:id/archive', requireAuth(jobController.setArchived));
+
+  router.register('GET', '/api/locations/countries', requireAuth(locationController.listCountries));
+  router.register(
+    'GET',
+    '/api/locations/countries/:countryIso2/states',
+    requireAuth(locationController.listStates)
+  );
+  router.register(
+    'GET',
+    '/api/locations/countries/:countryIso2/states/:stateIso2/cities',
+    requireAuth(locationController.listCities)
+  );
 
   const serveStatic = createStaticFileHandler(resolveWebDistDirectory(overrides.staticDir));
 

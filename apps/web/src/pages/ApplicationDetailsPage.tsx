@@ -6,6 +6,7 @@ import {
   updateJobApplicationStatus
 } from '../api/jobsApi.js';
 import { ConfirmDialog } from '../components/common/ConfirmDialog.js';
+import { LocationPicker } from '../components/common/LocationPicker.js';
 import { ModalDialog } from '../components/common/ModalDialog.js';
 import { StatusBadge } from '../components/common/StatusBadge.js';
 import { HrModal } from '../components/modals/HrModal.js';
@@ -495,14 +496,12 @@ export function ApplicationDetailsPage({
                     onChange={(e) => setEditSalary(e.target.value)}
                   />
                 </div>
-                <div className="field">
-                  <label htmlFor="edit-job-location">Location</label>
-                  <input
-                    id="edit-job-location"
-                    name="location"
-                    type="text"
+                <div className="span-two">
+                  <LocationPicker
+                    idPrefix="edit-job-location"
+                    legend="Location"
                     value={editLocation}
-                    onChange={(e) => setEditLocation(e.target.value)}
+                    onChange={setEditLocation}
                   />
                 </div>
                 <div className="field">

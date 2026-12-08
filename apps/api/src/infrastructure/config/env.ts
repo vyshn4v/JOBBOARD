@@ -11,6 +11,7 @@ export interface AppEnv {
   googleClientSecret: string;
   googleRedirectUri: string;
   googleDriveFolderId: string;
+  countryStateCityApiKey?: string | undefined;
   sessionSecret: string;
 }
 
@@ -44,6 +45,7 @@ export function loadEnv(): AppEnv {
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() || '',
     googleRedirectUri: process.env.GOOGLE_REDIRECT_URI?.trim() || `${appOrigin}/api/auth/google/callback`,
     googleDriveFolderId: process.env.GOOGLE_DRIVE_FOLDER_ID?.trim() || '',
+    countryStateCityApiKey: process.env.COUNTRY_STATE_CITY_API_KEY?.trim() || '',
     sessionSecret: process.env.SESSION_SECRET?.trim() || ''
   };
 }

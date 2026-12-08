@@ -6,6 +6,7 @@ import {
   updateCompany
 } from '../api/companiesApi.js';
 import { ConfirmDialog } from '../components/common/ConfirmDialog.js';
+import { LocationPicker } from '../components/common/LocationPicker.js';
 import { WebsiteModal } from '../components/modals/WebsiteModal.js';
 import type { CompanyDto, HrContactDto } from '../types/index.js';
 import { attachFormValidationAccessibility } from '../utils/formAccessibility.js';
@@ -328,16 +329,13 @@ export function CompanyDetailsPage({
                   onChange={(e) => setEditIndustry(e.target.value)}
                 />
               </div>
-              <div className="field">
-                <label htmlFor="edit-company-location">Location</label>
-                <input
-                  id="edit-company-location"
-                  name="location"
-                  type="text"
-                  value={editLocation}
-                  onChange={(e) => setEditLocation(e.target.value)}
-                />
-              </div>
+              <LocationPicker
+                idPrefix="edit-company-location"
+                legend="Location"
+                value={editLocation}
+                onChange={setEditLocation}
+                compact
+              />
               <div className="field">
                 <label htmlFor="edit-company-notes">Notes</label>
                 <textarea

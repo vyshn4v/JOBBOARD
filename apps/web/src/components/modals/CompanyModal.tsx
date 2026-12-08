@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { createCompany } from '../../api/companiesApi.js';
 import type { CompanyDto } from '../../types/index.js';
+import { LocationPicker } from '../common/LocationPicker.js';
 import { ModalDialog } from '../common/ModalDialog.js';
 
 interface CompanyModalProps {
@@ -97,16 +98,13 @@ export function CompanyModal({ open, onClose, onCreated, onNotify }: CompanyModa
           />
         </div>
 
-        <div className="field">
-          <label htmlFor="dialog-company-location">Location</label>
-          <input
-            id="dialog-company-location"
-            name="location"
-            type="text"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-          />
-        </div>
+        <LocationPicker
+          idPrefix="dialog-company-location"
+          legend="Location"
+          value={location}
+          onChange={setLocation}
+          compact
+        />
 
         <div className="field">
           <label htmlFor="dialog-company-website">Company Website URL</label>
