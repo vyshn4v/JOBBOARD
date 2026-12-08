@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 import { fetchCompanies, setCompanyArchived } from '../api/companiesApi.js';
 import { fetchHrContacts, setHrContactArchived } from '../api/hrsApi.js';
 import { fetchJobApplications, setJobApplicationArchived } from '../api/jobsApi.js';
+import { fetchResumes, setResumeArchived } from '../api/resumesApi.js';
 import { DataTable, type DataTableColumn } from '../components/common/DataTable.js';
 import { StatusBadge } from '../components/common/StatusBadge.js';
 import {
   APPLICATION_STATUSES,
   type CompanyDto,
   type HrContactDto,
-  type JobApplicationListItemDto
+  type JobApplicationListItemDto,
+  type ResumeDto
 } from '../types/index.js';
 
 interface ArchivePageProps {
@@ -51,6 +53,16 @@ const COMPANY_COLUMNS: DataTableColumn[] = [
   { key: 'action', label: 'Action' }
 ];
 
+const RESUME_COLUMNS: DataTableColumn[] = [
+  { key: 'title', label: 'Resume' },
+  { key: 'version', label: 'Version' },
+  { key: 'fileName', label: 'File Name' },
+  { key: 'size', label: 'Size' },
+  { key: 'apps', label: 'Apps' },
+  { key: 'archived', label: 'Archived' },
+  { key: 'action', label: 'Action' }
+];
+
 function formatHostPath(url: string): string {
   return url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 }
@@ -68,6 +80,7 @@ export function ArchivePage({
   const [archivedJobs, setArchivedJobs] = useState<JobApplicationListItemDto[]>([]);
   const [archivedCompanies, setArchivedCompanies] = useState<CompanyDto[]>([]);
   const [archivedHrs, setArchivedHrs] = useState<HrContactDto[]>([]);
+  const [archivedResumes, setArchivedResumes] = useState<ResumeDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
@@ -78,7 +91,7 @@ export function ArchivePage({
       setLoading(true);
       setErrorMessage(null);
       try {
-        const [jobs, archivedCompanyRows, hrs] = await Promise.all([
+        const [jobs, archivedCompanyRows, hrs, resumes] = await Promise.all([
           fetchJobApplications(
             {
               status: statusFilter,
@@ -103,6 +116,13 @@ export function ArchivePage({
               ...(companyFilter !== 'ALL' ? { companyId: companyFilter } : {})
             },
             controller.signal
+          ),
+          fetchResumes(
+            {
+              archived: true,
+              query: searchQuery
+            },
+            controller.signal
           )
         ]);
         setArchivedJobs(jobs);
@@ -112,6 +132,7 @@ export function ArchivePage({
             : archivedCompanyRows.filter((c) => c.id === companyFilter)
         );
         setArchivedHrs(hrs);
+        setArchivedResumes(resumes);
       } catch (error) {
         if (!controller.signal.aborted) {
           setErrorMessage(
@@ -181,6 +202,23 @@ export function ArchivePage({
     } catch (error) {
       onNotify(
         error instanceof Error ? error.message : 'Unable to restore company.',
+        'error'
+      );
+    } finally {
+      setRestoringKey(null);
+    }
+  };
+
+  const handleRestoreResume = async (resume: ResumeDto) => {
+    setRestoringKey(`resume:${resume.id}`);
+    try {
+      await setResumeArchived(resume.id, false);
+      setArchivedResumes((prev) => prev.filter((item) => item.id !== resume.id));
+      await onRefreshShared();
+      onNotify(`Restored ${resume.title} (v${resume.version}) to resumes.`);
+    } catch (error) {
+      onNotify(
+        error instanceof Error ? error.message : 'Unable to restore resume.',
         'error'
       );
     } finally {
@@ -409,6 +447,7 @@ export function ArchivePage({
                         rel="noreferrer"
                       >
                         {job.resumeTitle || 'Resume'}
+                        {job.resumeVersion ? ` (v${job.resumeVersion})` : ''}
                       </a>
                     ) : (
                       '—'
@@ -617,6 +656,72 @@ export function ArchivePage({
                         onClick={() => handleRestoreCompany(company)}
                       >
                         {restoringKey === `company:${company.id}` ? 'Restoring...' : 'Restore'}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </DataTable>
+
+          <div className="table-meta-bar archive-section-head">
+            <h2 className="table-meta-heading">Archived resumes</h2>
+            <span className="count-text">
+              {loading
+                ? 'Loading...'
+                : `${archivedResumes.length} ${archivedResumes.length === 1 ? 'resume' : 'resumes'}`}
+            </span>
+          </div>
+
+          <DataTable
+            tableId="archived-resumes-table"
+            captionId="archived-resumes-caption"
+            caption="Archived resumes"
+            columns={RESUME_COLUMNS}
+          >
+            {!loading && archivedResumes.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="empty-cell">
+                  No archived resumes match the current filters.
+                </td>
+              </tr>
+            ) : (
+              archivedResumes.map((resume) => (
+                <tr key={resume.id}>
+                  <th scope="row" className="company-cell">
+                    {resume.title}
+                  </th>
+                  <td>
+                    <span className="version-tag">v{resume.version}</span>
+                  </td>
+                  <td>{resume.fileName}</td>
+                  <td className="tabular-cell">
+                    {resume.fileSizeBytes > 0
+                      ? `${Math.max(1, Math.round(resume.fileSizeBytes / 1024))} KB`
+                      : 'Drive link'}
+                  </td>
+                  <td className="tabular-cell">{resume.applicationCount}</td>
+                  <td className="tabular-cell">
+                    {resume.archivedAt ? resume.archivedAt.slice(0, 10) : '—'}
+                  </td>
+                  <td>
+                    <div className="action-cell-group">
+                      <a
+                        className="stripe-link"
+                        href={resume.driveUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Drive ↗
+                      </a>
+                      <button
+                        type="button"
+                        className="btn-link"
+                        aria-label={`Restore ${resume.title} v${resume.version}`}
+                        disabled={restoringKey === `resume:${resume.id}`}
+                        onClick={() => handleRestoreResume(resume)}
+                      >
+                        {restoringKey === `resume:${resume.id}` ? 'Restoring...' : 'Restore'}
                       </button>
                     </div>
                   </td>

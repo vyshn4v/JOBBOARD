@@ -81,11 +81,14 @@ const dummyHr: HrContactDto = {
 const dummyResume: ResumeDto = {
   id: 'r1',
   title: 'CV',
-  fileName: 'cv.pdf',
+  version: 1,
+  fileName: 'cv_v1.pdf',
   mimeType: 'application/pdf',
   fileSizeBytes: 1000,
   driveFileId: null,
   driveUrl: 'https://drive.google.com/file/d/123/view',
+  applicationCount: 0,
+  archivedAt: null,
   createdAt: new Date().toISOString()
 };
 
@@ -237,7 +240,9 @@ test('Job application use cases enforce status, date, company XOR, and resume ru
   const resumesRepo: ResumeRepository = {
     listByUser: async () => [],
     findById: async () => null,
-    create: async () => dummyResume
+    getMaxVersionByBaseFileName: async () => 0,
+    create: async () => dummyResume,
+    setArchived: async () => null
   };
   const driveStorage: DriveStoragePort = {
     ensureResumesFolder: async () => 'f1',

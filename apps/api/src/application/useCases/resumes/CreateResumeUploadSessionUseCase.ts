@@ -5,16 +5,23 @@ import {
   type DriveUploadSessionDto
 } from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
+import type { ResumeRepository } from '../../../domain/repositories/ResumeRepository.js';
 import type { DriveStoragePort } from '../../../domain/services/DriveStoragePort.js';
 import { normalizeRequiredText } from '../../validation/inputValidators.js';
 import type { ResolveGoogleAccessTokenUseCase } from '../auth/ResolveGoogleAccessTokenUseCase.js';
 import type { EnsureDriveFolderUseCase } from './EnsureDriveFolderUseCase.js';
+import {
+  extractBaseFileName,
+  formatVersionedFileName,
+  sanitizeResumeFileName
+} from './resumeVersioning.js';
 
 export class CreateResumeUploadSessionUseCase {
   constructor(
     private readonly ensureDriveFolder: EnsureDriveFolderUseCase,
     private readonly resolveAccessToken: ResolveGoogleAccessTokenUseCase,
-    private readonly driveStorage: DriveStoragePort
+    private readonly driveStorage: DriveStoragePort,
+    private readonly resumes: ResumeRepository
   ) {}
 
   async execute(
@@ -24,7 +31,7 @@ export class CreateResumeUploadSessionUseCase {
     input: CreateDriveUploadSessionInput
   ): Promise<DriveUploadSessionDto> {
     const rawFileName = normalizeRequiredText(input.fileName, 'fileName');
-    const cleanFileName = rawFileName.replace(/[/\\]/g, '').trim();
+    const cleanFileName = sanitizeResumeFileName(rawFileName);
     if (cleanFileName.length === 0) {
       throw new DomainError('VALIDATION', 'fileName is required.');
     }
@@ -49,6 +56,11 @@ export class CreateResumeUploadSessionUseCase {
       );
     }
 
+    const baseFileName = extractBaseFileName(cleanFileName);
+    const maxVersion = await this.resumes.getMaxVersionByBaseFileName(userId, baseFileName);
+    const version = maxVersion + 1;
+    const versionedFileName = formatVersionedFileName(cleanFileName, version);
+
     const folderInfo = await this.ensureDriveFolder.ensure(userId, sessionId);
     if (!folderInfo.folderId) {
       throw new DomainError('EXTERNAL_SERVICE', 'Unable to resolve Google Drive folder.');
@@ -58,7 +70,7 @@ export class CreateResumeUploadSessionUseCase {
     const uploadUrl = await this.driveStorage.createResumableUploadUrl({
       accessToken,
       folderId: folderInfo.folderId,
-      fileName: cleanFileName,
+      fileName: versionedFileName,
       mimeType,
       fileSizeBytes: input.fileSizeBytes,
       origin
@@ -66,7 +78,9 @@ export class CreateResumeUploadSessionUseCase {
 
     return {
       uploadUrl,
-      folderId: folderInfo.folderId
+      folderId: folderInfo.folderId,
+      fileName: versionedFileName,
+      version
     };
   }
 }

@@ -39,7 +39,7 @@ function setupDriveHarness(initialDriveFolderId: string | null, tokenExpired = f
     expiresAt: new Date(Date.now() + 86_400_000)
   };
 
-  const savedResumes: ResumeDto[] = [];
+  const savedResumes: Array<ResumeDto & { baseFileName: string }> = [];
   let folderEnsureCalls = 0;
 
   const users: UserRepository = {
@@ -100,21 +100,53 @@ function setupDriveHarness(initialDriveFolderId: string | null, tokenExpired = f
   };
 
   const resumes: ResumeRepository = {
-    listByUser: async () => savedResumes,
+    listByUser: async (_uid, filters) =>
+      savedResumes.filter((r) => {
+        const showArchived = filters?.archived === true;
+        if ((r.archivedAt !== null) !== showArchived) {
+          return false;
+        }
+        if (filters?.query) {
+          const q = filters.query.toLowerCase();
+          return r.title.toLowerCase().includes(q) || r.fileName.toLowerCase().includes(q);
+        }
+        return true;
+      }),
     findById: async (_uid, id) => savedResumes.find((r) => r.id === id) ?? null,
+    getMaxVersionByBaseFileName: async (_uid, baseFileName) => {
+      let max = 0;
+      for (const item of savedResumes) {
+        if (item.baseFileName.toLowerCase() === baseFileName.toLowerCase()) {
+          max = Math.max(max, item.version);
+        }
+      }
+      return max;
+    },
     create: async (_uid, input) => {
-      const dto: ResumeDto = {
+      const dto: ResumeDto & { baseFileName: string } = {
         id: `33333333-3333-4333-8333-33333333333${savedResumes.length + 1}`,
         title: input.title,
+        version: input.version,
+        baseFileName: input.baseFileName,
         fileName: input.fileName,
         mimeType: input.mimeType,
         fileSizeBytes: input.fileSizeBytes,
         driveFileId: input.driveFileId,
         driveUrl: input.driveUrl,
+        applicationCount: 0,
+        archivedAt: null,
         createdAt: new Date().toISOString()
       };
       savedResumes.push(dto);
       return dto;
+    },
+    setArchived: async (_uid, id, archived) => {
+      const target = savedResumes.find((r) => r.id === id);
+      if (!target) {
+        return null;
+      }
+      target.archivedAt = archived ? (target.archivedAt ?? new Date().toISOString()) : null;
+      return target;
     }
   };
 
@@ -182,7 +214,8 @@ test('CreateResumeUploadSessionUseCase validates MIME type and file size limits'
   const uploadSessionUseCase = new CreateResumeUploadSessionUseCase(
     ensureFolder,
     harness.resolveToken,
-    harness.driveStorage
+    harness.driveStorage,
+    harness.resumes
   );
 
   await assert.rejects(
@@ -222,7 +255,67 @@ test('CreateResumeUploadSessionUseCase validates MIME type and file size limits'
     }
   );
   assert.equal(validSession.folderId, 'folder-xyz');
-  assert.ok(validSession.uploadUrl.includes('cv.pdf'));
+  assert.equal(validSession.fileName, 'folderscv_v1.pdf');
+  assert.equal(validSession.version, 1);
+  assert.ok(validSession.uploadUrl.includes('folderscv_v1.pdf'));
+});
+
+test('CreateResumeUploadSessionUseCase and CreateResumeUseCase increment versions for same filename', async () => {
+  const harness = setupDriveHarness('folder-xyz', false);
+  const ensureFolder = new EnsureDriveFolderUseCase(
+    harness.users,
+    harness.driveStorage,
+    harness.resolveToken,
+    ''
+  );
+  const uploadSessionUseCase = new CreateResumeUploadSessionUseCase(
+    ensureFolder,
+    harness.resolveToken,
+    harness.driveStorage,
+    harness.resumes
+  );
+  const createResume = new CreateResumeUseCase(
+    harness.resumes,
+    harness.driveStorage,
+    harness.resolveToken
+  );
+
+  const firstSession = await uploadSessionUseCase.execute(
+    harness.getUser().id,
+    harness.getSession().id,
+    'http://localhost:4000',
+    {
+      fileName: 'Vyshnav_Resume.pdf',
+      mimeType: 'application/pdf',
+      fileSizeBytes: 50_000
+    }
+  );
+  assert.equal(firstSession.fileName, 'Vyshnav_Resume_v1.pdf');
+  assert.equal(firstSession.version, 1);
+
+  const firstSaved = await createResume.execute(harness.getUser().id, harness.getSession().id, {
+    title: 'Backend Resume',
+    fileName: firstSession.fileName,
+    version: firstSession.version,
+    driveFileId: 'drive-v1'
+  });
+  assert.equal(firstSaved.version, 1);
+  assert.equal(firstSaved.fileName, 'Vyshnav_Resume_v1.pdf');
+
+  await harness.resumes.setArchived(harness.getUser().id, firstSaved.id, true);
+
+  const secondSession = await uploadSessionUseCase.execute(
+    harness.getUser().id,
+    harness.getSession().id,
+    'http://localhost:4000',
+    {
+      fileName: 'Vyshnav_Resume.pdf',
+      mimeType: 'application/pdf',
+      fileSizeBytes: 51_000
+    }
+  );
+  assert.equal(secondSession.fileName, 'Vyshnav_Resume_v2.pdf');
+  assert.equal(secondSession.version, 2);
 });
 
 test('CreateResumeUseCase saves both Drive-verified uploads and manual Drive URLs', async () => {

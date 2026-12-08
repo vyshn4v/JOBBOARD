@@ -3,6 +3,7 @@ import { createJobApplication } from '../api/jobsApi.js';
 import {
   createResumeRecord,
   createResumeUploadSession,
+  inferResumeMimeType,
   uploadFileDirectlyToDrive
 } from '../api/resumesApi.js';
 import { LocationPicker } from '../components/common/LocationPicker.js';
@@ -37,23 +38,6 @@ function getTodayIsoDate(): string {
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
-}
-
-function inferResumeMimeType(file: File): string {
-  if ((ALLOWED_RESUME_MIME_TYPES as readonly string[]).includes(file.type)) {
-    return file.type;
-  }
-  const lower = file.name.toLowerCase();
-  if (lower.endsWith('.pdf')) {
-    return 'application/pdf';
-  }
-  if (lower.endsWith('.doc')) {
-    return 'application/msword';
-  }
-  if (lower.endsWith('.docx')) {
-    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-  }
-  return file.type || 'application/octet-stream';
 }
 
 export function LogApplicationPage({
@@ -282,7 +266,7 @@ export function LogApplicationPage({
           fileSizeBytes: uploadFile.size
         });
 
-        setUploadStage('2. Uploading file bytes directly to Google Drive...');
+        setUploadStage(`2. Uploading ${uploadSession.fileName} directly to Google Drive...`);
         const driveUploaded = await uploadFileDirectlyToDrive(
           uploadSession.uploadUrl,
           uploadFile,
@@ -292,7 +276,8 @@ export function LogApplicationPage({
         setUploadStage('3. Verifying uploaded resume metadata in Google Drive...');
         const savedResume = await createResumeRecord({
           title: uploadTitle.trim(),
-          fileName: uploadFile.name,
+          version: uploadSession.version,
+          fileName: uploadSession.fileName,
           mimeType,
           fileSizeBytes: uploadFile.size,
           driveFileId: driveUploaded.id
@@ -899,7 +884,7 @@ export function LogApplicationPage({
                   <option value="">None attached</option>
                   {resumes.map((resume) => (
                     <option key={resume.id} value={resume.id}>
-                      {resume.title} ({resume.fileName})
+                      {resume.title} (v{resume.version} • {resume.fileName})
                     </option>
                   ))}
                 </select>

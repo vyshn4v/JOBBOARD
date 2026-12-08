@@ -1,11 +1,16 @@
-import type { CreateDriveUploadSessionInput, CreateResumeInput } from '@jobboard/shared';
+import type {
+  CreateDriveUploadSessionInput,
+  CreateResumeInput,
+  UpdateResumeArchiveInput
+} from '@jobboard/shared';
 import type { CreateResumeUploadSessionUseCase } from '../../../application/useCases/resumes/CreateResumeUploadSessionUseCase.js';
 import type {
   CreateResumeUseCase,
-  ListResumesUseCase
+  ListResumesUseCase,
+  SetResumeArchiveUseCase
 } from '../../../application/useCases/resumes/ResumeUseCases.js';
 import { DomainError } from '../../../domain/errors/DomainError.js';
-import { requireAuthContext, sendJson } from '../context.js';
+import { requireAuthContext, requireRouteParam, sendJson } from '../context.js';
 import { readJsonBody } from '../requestBody.js';
 import type { RouteHandler } from '../router.js';
 
@@ -13,6 +18,7 @@ export interface ResumeControllerDependencies {
   listResumes: ListResumesUseCase;
   createUploadSession: CreateResumeUploadSessionUseCase;
   createResume: CreateResumeUseCase;
+  setResumeArchive: SetResumeArchiveUseCase;
   appOrigin: string;
   nodeEnv: string;
 }
@@ -21,6 +27,7 @@ export interface ResumeController {
   list: RouteHandler;
   createUploadSession: RouteHandler;
   create: RouteHandler;
+  setArchived: RouteHandler;
 }
 
 function resolveValidatedOrigin(
@@ -55,7 +62,9 @@ export function createResumeController(
   return {
     async list(ctx) {
       const auth = requireAuthContext(ctx);
-      const items = await deps.listResumes.execute(auth.userId);
+      const query = ctx.url.searchParams.get('q') ?? undefined;
+      const archived = ctx.url.searchParams.get('archived') ?? undefined;
+      const items = await deps.listResumes.execute(auth.userId, { query, archived });
       sendJson(ctx.res, 200, items);
     },
 
@@ -81,6 +90,14 @@ export function createResumeController(
       const body = await readJsonBody<CreateResumeInput>(ctx.req);
       const created = await deps.createResume.execute(auth.userId, auth.sessionId, body);
       sendJson(ctx.res, 201, created);
+    },
+
+    async setArchived(ctx) {
+      const auth = requireAuthContext(ctx);
+      const resumeId = requireRouteParam(ctx, 'id');
+      const body = await readJsonBody<UpdateResumeArchiveInput>(ctx.req);
+      const updated = await deps.setResumeArchive.execute(auth.userId, resumeId, body.archived);
+      sendJson(ctx.res, 200, updated);
     }
   };
 }

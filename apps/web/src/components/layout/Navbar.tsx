@@ -117,9 +117,10 @@ export function Navbar({
 
   const navItems: Array<{ label: string; path: string; view: AppRoute['view'] }> = [
     { label: 'Applications', path: '/', view: 'applications' },
-    { label: 'Archive', path: '/archive', view: 'archive' },
     { label: 'Companies', path: '/companies', view: 'companies' },
-    { label: 'HR Contacts', path: '/hrs', view: 'hrs' }
+    { label: 'HR Contacts', path: '/hrs', view: 'hrs' },
+    { label: 'Resumes', path: '/resumes', view: 'resumes' },
+    { label: 'Archive', path: '/archive', view: 'archive' }
   ];
 
   const menuButtonAttrs = {

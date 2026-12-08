@@ -15,6 +15,7 @@ export interface WebsiteRowLike {
 export interface ResumeRowLike {
   id: string;
   title: string;
+  version?: number;
   file_name?: string;
   fileName?: string;
   mime_type?: string;
@@ -25,6 +26,10 @@ export interface ResumeRowLike {
   driveFileId?: string | null;
   drive_url?: string;
   driveUrl?: string;
+  application_count?: number;
+  applicationCount?: number;
+  archived_at?: Date | string | null;
+  archivedAt?: Date | string | null;
   created_at?: Date | string;
   createdAt?: Date | string;
 }
@@ -49,14 +54,18 @@ export function mapWebsiteRow(row: WebsiteRowLike): CompanyWebsiteDto {
 }
 
 export function mapResumeRow(row: ResumeRowLike): ResumeDto {
+  const rawArchivedAt = row.archivedAt !== undefined ? row.archivedAt : (row.archived_at ?? null);
   return {
     id: row.id,
     title: row.title,
+    version: Number(row.version ?? 1),
     fileName: row.fileName ?? row.file_name ?? '',
     mimeType: row.mimeType ?? row.mime_type ?? 'application/pdf',
     fileSizeBytes: Number(row.fileSizeBytes ?? row.file_size_bytes ?? 0),
     driveFileId: row.driveFileId !== undefined ? row.driveFileId : (row.drive_file_id ?? null),
     driveUrl: row.driveUrl ?? row.drive_url ?? '',
+    applicationCount: Number(row.applicationCount ?? row.application_count ?? 0),
+    archivedAt: rawArchivedAt ? toIsoString(rawArchivedAt) : null,
     createdAt: toIsoString(row.createdAt ?? row.created_at ?? new Date())
   };
 }

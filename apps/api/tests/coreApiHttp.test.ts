@@ -68,7 +68,7 @@ function createHttpPhase4Harness() {
   const companiesList: CompanyDto[] = [];
   const websitesList: CompanyWebsiteDto[] = [];
   const hrsList: HrContactDto[] = [];
-  const resumesList: ResumeDto[] = [];
+  const resumesList: Array<ResumeDto & { baseFileName: string }> = [];
   const jobsMap = new Map<string, JobApplicationDetailDto>();
 
   const users: UserRepository = {
@@ -219,21 +219,51 @@ function createHttpPhase4Harness() {
   };
 
   const resumes: ResumeRepository = {
-    listByUser: async () => resumesList,
+    listByUser: async (_uid, filters) =>
+      resumesList.filter((r) => {
+        const showArchived = filters?.archived === true;
+        if ((r.archivedAt !== null) !== showArchived) {
+          return false;
+        }
+        if (filters?.query) {
+          const q = filters.query.toLowerCase();
+          return r.title.toLowerCase().includes(q) || r.fileName.toLowerCase().includes(q);
+        }
+        return true;
+      }),
     findById: async (_uid, id) => resumesList.find((r) => r.id === id) ?? null,
+    getMaxVersionByBaseFileName: async (_uid, baseFileName) => {
+      let max = 0;
+      for (const item of resumesList) {
+        if (item.baseFileName.toLowerCase() === baseFileName.toLowerCase()) {
+          max = Math.max(max, item.version);
+        }
+      }
+      return max;
+    },
     create: async (_uid, input) => {
-      const created: ResumeDto = {
+      const created: ResumeDto & { baseFileName: string } = {
         id: `r0000000-0000-4000-8000-00000000000${resumesList.length + 1}`,
         title: input.title,
+        version: input.version,
+        baseFileName: input.baseFileName,
         fileName: input.fileName,
         mimeType: input.mimeType,
         fileSizeBytes: input.fileSizeBytes,
         driveFileId: input.driveFileId,
         driveUrl: input.driveUrl,
+        applicationCount: 0,
+        archivedAt: null,
         createdAt: new Date().toISOString()
       };
       resumesList.push(created);
       return created;
+    },
+    setArchived: async (_uid, id, archived) => {
+      const target = resumesList.find((r) => r.id === id);
+      if (!target) return null;
+      target.archivedAt = archived ? (target.archivedAt ?? new Date().toISOString()) : null;
+      return target;
     }
   };
 
@@ -458,8 +488,12 @@ test('Phase 4 HTTP endpoints require authentication and support full Drive + Job
     const uploadSessionJson = (await uploadSessionRes.json()) as {
       uploadUrl: string;
       folderId: string;
+      fileName: string;
+      version: number;
     };
     assert.ok(uploadSessionJson.uploadUrl.includes('uploadType=resumable'));
+    assert.equal(uploadSessionJson.fileName, 'cv_v1.pdf');
+    assert.equal(uploadSessionJson.version, 1);
 
     const jobRes = await fetch(`${baseUrl}/api/jobs`, {
       method: 'POST',
@@ -704,6 +738,45 @@ test('Phase 4 HTTP endpoints require authentication and support full Drive + Job
     assert.equal(restoreHrRes.status, 200);
     const restoredHr = (await restoreHrRes.json()) as HrContactDto;
     assert.equal(restoredHr.archivedAt, null);
+
+    const resumeId = createdJob.resume?.id;
+    assert.ok(resumeId);
+    const archiveResumeRes = await fetch(`${baseUrl}/api/resumes/${resumeId}/archive`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ archived: true })
+    });
+    assert.equal(archiveResumeRes.status, 200);
+    const archivedResume = (await archiveResumeRes.json()) as ResumeDto;
+    assert.ok(archivedResume.archivedAt);
+
+    const activeResumesRes = await fetch(`${baseUrl}/api/resumes`, {
+      headers: { Cookie: cookie }
+    });
+    const activeResumes = (await activeResumesRes.json()) as ResumeDto[];
+    assert.equal(activeResumes.some((r) => r.id === resumeId), false);
+
+    const archivedResumesRes = await fetch(`${baseUrl}/api/resumes?archived=true`, {
+      headers: { Cookie: cookie }
+    });
+    const archivedResumes = (await archivedResumesRes.json()) as ResumeDto[];
+    assert.equal(archivedResumes.length, 1);
+    assert.equal(archivedResumes[0]?.id, resumeId);
+
+    const restoreResumeRes = await fetch(`${baseUrl}/api/resumes/${resumeId}/archive`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ archived: false })
+    });
+    assert.equal(restoreResumeRes.status, 200);
+    const restoredResume = (await restoreResumeRes.json()) as ResumeDto;
+    assert.equal(restoredResume.archivedAt, null);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

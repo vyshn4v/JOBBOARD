@@ -67,6 +67,11 @@ code {
   max-inline-size: 980px;
 }
 
+.stripe-header .stripe-container {
+  max-inline-size: none;
+  inline-size: 100%;
+}
+
 .stripe-header {
   border-block-end: 1px solid var(--border);
   background: var(--bg);
@@ -80,7 +85,7 @@ code {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px;
 }
 
 .header-grid > * {
@@ -158,8 +163,8 @@ code {
 .header-nav-list .nav-link {
   display: inline-flex;
   align-items: center;
-  padding: 6px 10px;
-  font-size: 0.9rem;
+  padding: 6px 8px;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--indigo);
   border-radius: var(--radius);
@@ -204,7 +209,7 @@ code {
   position: static;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   inline-size: 100%;
   max-inline-size: none;
   max-block-size: none;
@@ -263,7 +268,7 @@ code {
 .account-email {
   font-size: 0.82rem;
   color: var(--muted);
-  max-inline-size: 190px;
+  max-inline-size: 170px;
   overflow: hidden;
   text-overflow: ellipsis;
 }

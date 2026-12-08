@@ -40,7 +40,8 @@ import { CreateResumeUploadSessionUseCase } from '../../application/useCases/res
 import { EnsureDriveFolderUseCase } from '../../application/useCases/resumes/EnsureDriveFolderUseCase.js';
 import {
   CreateResumeUseCase,
-  ListResumesUseCase
+  ListResumesUseCase,
+  SetResumeArchiveUseCase
 } from '../../application/useCases/resumes/ResumeUseCases.js';
 import {
   CreateWebsiteUseCase,
@@ -171,10 +172,12 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   const createUploadSession = new CreateResumeUploadSessionUseCase(
     ensureDriveFolder,
     resolveAccessToken,
-    driveStorage
+    driveStorage,
+    resumes
   );
   const createResume = new CreateResumeUseCase(resumes, driveStorage, resolveAccessToken);
   const listResumes = new ListResumesUseCase(resumes);
+  const setResumeArchive = new SetResumeArchiveUseCase(resumes);
 
   const companyController = createCompanyController({
     listCompanies: new ListCompaniesUseCase(companies),
@@ -212,6 +215,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     listResumes,
     createUploadSession,
     createResume,
+    setResumeArchive,
     appOrigin: env.appOrigin,
     nodeEnv: env.nodeEnv
   });
@@ -252,6 +256,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     requireAuth(resumeController.createUploadSession)
   );
   router.register('POST', '/api/resumes', requireAuth(resumeController.create));
+  router.register('PATCH', '/api/resumes/:id/archive', requireAuth(resumeController.setArchived));
 
   router.register('GET', '/api/companies', requireAuth(companyController.list));
   router.register('GET', '/api/companies/:id', requireAuth(companyController.getById));

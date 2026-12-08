@@ -27,6 +27,7 @@ export interface JobApplicationListItemDto {
   hrContacts: Pick<HrContactDto, 'id' | 'fullName' | 'roleTitle' | 'email'>[];
   resumeId: string | null;
   resumeTitle: string | null;
+  resumeVersion?: number | null;
   resumeDriveUrl: string | null;
   archivedAt: string | null;
   createdAt: string;

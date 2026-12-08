@@ -531,7 +531,7 @@ export function ApplicationDetailsPage({
                     <option value="">No resume attached</option>
                     {allResumes.map((res) => (
                       <option key={res.id} value={res.id}>
-                        {res.title} ({res.fileName})
+                        {res.title} (v{res.version} • {res.fileName})
                       </option>
                     ))}
                   </select>
@@ -674,6 +674,10 @@ export function ApplicationDetailsPage({
             <dl className="detail-dl">
               <dt>Title</dt>
               <dd>{detail.resume.title}</dd>
+              <dt>Version</dt>
+              <dd>
+                <span className="version-tag">v{detail.resume.version}</span>
+              </dd>
               <dt>File</dt>
               <dd>
                 {detail.resume.fileName} (

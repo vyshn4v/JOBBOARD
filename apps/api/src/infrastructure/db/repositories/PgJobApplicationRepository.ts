@@ -8,6 +8,7 @@ import type {
   UpdateJobApplicationInput
 } from '@jobboard/shared';
 import type { Pool, PoolClient } from 'pg';
+import { extractBaseFileName } from '../../../application/useCases/resumes/resumeVersioning.js';
 import { DomainError } from '../../../domain/errors/DomainError.js';
 import type {
   JobApplicationFilters,
@@ -44,6 +45,7 @@ interface JobListRow {
   hr_contacts: Pick<HrContactDto, 'id' | 'fullName' | 'roleTitle' | 'email'>[];
   resume_id: string | null;
   resume_title: string | null;
+  resume_version: number | null;
   resume_drive_url: string | null;
   archived_at: Date | null;
   created_at: Date;
@@ -168,11 +170,13 @@ const JOB_DETAIL_SELECT_SQL = `
       ELSE json_build_object(
         'id', r.id,
         'title', r.title,
+        'version', r.version,
         'fileName', r.file_name,
         'mimeType', r.mime_type,
         'fileSizeBytes', r.file_size_bytes,
         'driveFileId', r.drive_file_id,
         'driveUrl', r.drive_url,
+        'archivedAt', r.archived_at,
         'createdAt', r.created_at
       )
     END AS resume,
@@ -216,6 +220,7 @@ function mapJobListRow(row: JobListRow): JobApplicationListItemDto {
     hrContacts: Array.isArray(row.hr_contacts) ? row.hr_contacts : [],
     resumeId: row.resume_id,
     resumeTitle: row.resume_title,
+    resumeVersion: row.resume_version !== null && row.resume_version !== undefined ? Number(row.resume_version) : null,
     resumeDriveUrl: row.resume_drive_url,
     archivedAt: row.archived_at ? toIsoString(row.archived_at) : null,
     createdAt: toIsoString(row.created_at),
@@ -431,6 +436,7 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
          ) AS hr_contacts,
          j.resume_id,
          r.title AS resume_title,
+         r.version AS resume_version,
          r.drive_url AS resume_drive_url,
          j.archived_at,
          j.created_at,
@@ -553,22 +559,35 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
           }
           resolvedResumeId = input.resumeId;
         } else if (input.newResume && input.newResume.driveUrl) {
+          const inlineFileName = input.newResume.fileName ?? input.newResume.title;
+          const inlineBaseFileName = extractBaseFileName(inlineFileName);
+          const maxVersionResult = await client.query<{ max_version: number }>(
+            `SELECT COALESCE(MAX(version), 0)::int AS max_version
+             FROM resumes
+             WHERE user_id = $1 AND LOWER(base_file_name) = LOWER($2)`,
+            [userId, inlineBaseFileName]
+          );
+          const nextVersion = Number(maxVersionResult.rows[0]?.max_version ?? 0) + 1;
           const insertedResume = await client.query<{ id: string }>(
             `INSERT INTO resumes (
                user_id,
                title,
+               version,
+               base_file_name,
                file_name,
                mime_type,
                file_size_bytes,
                drive_file_id,
                drive_url
              )
-             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
              RETURNING id`,
             [
               userId,
               input.newResume.title,
-              input.newResume.fileName ?? input.newResume.title,
+              nextVersion,
+              inlineBaseFileName,
+              inlineFileName,
               input.newResume.mimeType ?? 'application/pdf',
               input.newResume.fileSizeBytes ?? 0,
               input.newResume.driveFileId ?? null,

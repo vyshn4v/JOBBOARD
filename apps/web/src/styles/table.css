@@ -180,6 +180,20 @@
 .status-REJECTED { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
 .status-WITHDRAWN { background: #f1f5f9; color: #475569; }
 
+.version-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius);
+  font-size: 0.74rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid #c7d2fe;
+  background: #eef2ff;
+  color: #4338ca;
+  white-space: nowrap;
+}
+
 .tabular-cell {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -247,6 +261,24 @@
   --col-6: "LinkedIn";
   --col-7: "Archived";
   --col-8: "Action";
+}
+
+#resumes-table {
+  --col-2: "Version";
+  --col-3: "File Name";
+  --col-4: "Size";
+  --col-5: "Apps";
+  --col-6: "Added";
+  --col-7: "Action";
+}
+
+#archived-resumes-table {
+  --col-2: "Version";
+  --col-3: "File Name";
+  --col-4: "Size";
+  --col-5: "Apps";
+  --col-6: "Archived";
+  --col-7: "Action";
 }
 
 @container (width < 700px) {

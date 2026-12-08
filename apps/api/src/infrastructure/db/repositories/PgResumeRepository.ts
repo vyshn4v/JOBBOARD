@@ -1,31 +1,62 @@
-import type { CreateResumeInput, ResumeDto } from '@jobboard/shared';
+import type { ResumeDto } from '@jobboard/shared';
 import type { Pool } from 'pg';
-import type { ResumeRepository } from '../../../domain/repositories/ResumeRepository.js';
+import type {
+  CreateResumeRecordInput,
+  ResumeListFilters,
+  ResumeRepository
+} from '../../../domain/repositories/ResumeRepository.js';
 import { isUuid, requirePool } from '../pool.js';
 import { mapResumeRow, type ResumeRowLike } from './pgRowMappers.js';
+
+const RESUME_SELECT_COLUMNS = `
+  r.id,
+  r.title,
+  r.version,
+  r.file_name,
+  r.mime_type,
+  r.file_size_bytes,
+  r.drive_file_id,
+  r.drive_url,
+  r.archived_at,
+  r.created_at,
+  (
+    SELECT COUNT(*)::int
+    FROM job_applications j
+    WHERE j.resume_id = r.id AND j.user_id = r.user_id
+  ) AS application_count
+`;
 
 export class PgResumeRepository implements ResumeRepository {
   constructor(private readonly pool: Pool | null) {}
 
-  async listByUser(userId: string): Promise<ResumeDto[]> {
+  async listByUser(userId: string, filters?: ResumeListFilters): Promise<ResumeDto[]> {
     if (!isUuid(userId)) {
       return [];
     }
     const db = requirePool(this.pool);
+    const params: unknown[] = [userId];
+    const isArchived = filters?.archived === true;
+    const whereParts = [
+      'r.user_id = $1',
+      isArchived ? 'r.archived_at IS NOT NULL' : 'r.archived_at IS NULL'
+    ];
+
+    if (filters?.query && filters.query.trim().length > 0) {
+      params.push(`%${filters.query.trim()}%`);
+      const idx = params.length;
+      whereParts.push(`(r.title ILIKE $${idx} OR r.file_name ILIKE $${idx})`);
+    }
+
+    const orderBy = isArchived
+      ? 'ORDER BY r.archived_at DESC, r.created_at DESC'
+      : 'ORDER BY r.created_at DESC, r.version DESC';
+
     const result = await db.query<ResumeRowLike>(
-      `SELECT
-         id,
-         title,
-         file_name,
-         mime_type,
-         file_size_bytes,
-         drive_file_id,
-         drive_url,
-         created_at
-       FROM resumes
-       WHERE user_id = $1
-       ORDER BY created_at DESC`,
-      [userId]
+      `SELECT ${RESUME_SELECT_COLUMNS}
+       FROM resumes r
+       WHERE ${whereParts.join(' AND ')}
+       ${orderBy}`,
+      params
     );
     return result.rows.map(mapResumeRow);
   }
@@ -36,17 +67,9 @@ export class PgResumeRepository implements ResumeRepository {
     }
     const db = requirePool(this.pool);
     const result = await db.query<ResumeRowLike>(
-      `SELECT
-         id,
-         title,
-         file_name,
-         mime_type,
-         file_size_bytes,
-         drive_file_id,
-         drive_url,
-         created_at
-       FROM resumes
-       WHERE id = $1 AND user_id = $2
+      `SELECT ${RESUME_SELECT_COLUMNS}
+       FROM resumes r
+       WHERE r.id = $1 AND r.user_id = $2
        LIMIT 1`,
       [resumeId, userId]
     );
@@ -54,36 +77,52 @@ export class PgResumeRepository implements ResumeRepository {
     return row ? mapResumeRow(row) : null;
   }
 
-  async create(
-    userId: string,
-    input: Required<
-      Pick<CreateResumeInput, 'title' | 'fileName' | 'mimeType' | 'fileSizeBytes' | 'driveUrl'>
-    > & { driveFileId: string | null }
-  ): Promise<ResumeDto> {
+  async getMaxVersionByBaseFileName(userId: string, baseFileName: string): Promise<number> {
+    if (!isUuid(userId)) {
+      return 0;
+    }
+    const db = requirePool(this.pool);
+    const result = await db.query<{ max_version: number }>(
+      `SELECT COALESCE(MAX(version), 0)::int AS max_version
+       FROM resumes
+       WHERE user_id = $1 AND LOWER(base_file_name) = LOWER($2)`,
+      [userId, baseFileName]
+    );
+    return Number(result.rows[0]?.max_version ?? 0);
+  }
+
+  async create(userId: string, input: CreateResumeRecordInput): Promise<ResumeDto> {
     const db = requirePool(this.pool);
     const result = await db.query<ResumeRowLike>(
       `INSERT INTO resumes (
          user_id,
          title,
+         version,
+         base_file_name,
          file_name,
          mime_type,
          file_size_bytes,
          drive_file_id,
          drive_url
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING
          id,
          title,
+         version,
          file_name,
          mime_type,
          file_size_bytes,
          drive_file_id,
          drive_url,
-         created_at`,
+         archived_at,
+         created_at,
+         0::int AS application_count`,
       [
         userId,
         input.title,
+        input.version,
+        input.baseFileName,
         input.fileName,
         input.mimeType,
         input.fileSizeBytes,
@@ -96,5 +135,27 @@ export class PgResumeRepository implements ResumeRepository {
       throw new Error('Failed to create resume record.');
     }
     return mapResumeRow(row);
+  }
+
+  async setArchived(
+    userId: string,
+    resumeId: string,
+    archived: boolean
+  ): Promise<ResumeDto | null> {
+    if (!isUuid(userId) || !isUuid(resumeId)) {
+      return null;
+    }
+    const db = requirePool(this.pool);
+    const result = await db.query<{ id: string }>(
+      `UPDATE resumes
+       SET archived_at = CASE WHEN $3 THEN COALESCE(archived_at, NOW()) ELSE NULL END
+       WHERE id = $1 AND user_id = $2
+       RETURNING id`,
+      [resumeId, userId, archived]
+    );
+    if (result.rows.length === 0) {
+      return null;
+    }
+    return this.findById(userId, resumeId);
   }
 }

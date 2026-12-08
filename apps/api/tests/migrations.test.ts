@@ -130,4 +130,13 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   const companyArchiveSql = fs.readFileSync(companyArchiveMigrationPath, 'utf8');
   assert.match(companyArchiveSql, /ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ/);
   assert.equal(forbiddenCommentPattern.test(companyArchiveSql), false);
+
+  const resumeVersionsMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/005_resume_versions_and_archive.sql'
+  );
+  const resumeVersionsSql = fs.readFileSync(resumeVersionsMigrationPath, 'utf8');
+  assert.match(resumeVersionsSql, /ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1/);
+  assert.match(resumeVersionsSql, /ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ/);
+  assert.equal(forbiddenCommentPattern.test(resumeVersionsSql), false);
 });

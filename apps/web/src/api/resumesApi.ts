@@ -1,8 +1,9 @@
-import type {
-  CreateDriveUploadSessionInput,
-  CreateResumeInput,
-  DriveUploadSessionDto,
-  ResumeDto
+import {
+  ALLOWED_RESUME_MIME_TYPES,
+  type CreateDriveUploadSessionInput,
+  type CreateResumeInput,
+  type DriveUploadSessionDto,
+  type ResumeDto
 } from '../types/index.js';
 import { apiRequest } from './client.js';
 
@@ -14,8 +15,36 @@ export interface DriveUploadedFileResponse {
   webViewLink?: string;
 }
 
-export function fetchResumes(signal?: AbortSignal): Promise<ResumeDto[]> {
-  return apiRequest<ResumeDto[]>('/api/resumes', signal ? { signal } : {});
+export function inferResumeMimeType(file: File): string {
+  if ((ALLOWED_RESUME_MIME_TYPES as readonly string[]).includes(file.type)) {
+    return file.type;
+  }
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.pdf')) {
+    return 'application/pdf';
+  }
+  if (lower.endsWith('.doc')) {
+    return 'application/msword';
+  }
+  if (lower.endsWith('.docx')) {
+    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  }
+  return file.type || 'application/octet-stream';
+}
+
+export function fetchResumes(
+  filters?: { query?: string; archived?: boolean },
+  signal?: AbortSignal
+): Promise<ResumeDto[]> {
+  const params = new URLSearchParams();
+  if (filters?.archived) {
+    params.set('archived', 'true');
+  }
+  if (filters?.query && filters.query.trim().length > 0) {
+    params.set('q', filters.query.trim());
+  }
+  const suffix = params.toString() ? `?${params.toString()}` : '';
+  return apiRequest<ResumeDto[]>(`/api/resumes${suffix}`, signal ? { signal } : {});
 }
 
 export function createResumeUploadSession(
@@ -31,6 +60,13 @@ export function createResumeRecord(input: CreateResumeInput): Promise<ResumeDto>
   return apiRequest<ResumeDto>('/api/resumes', {
     method: 'POST',
     body: input
+  });
+}
+
+export function setResumeArchived(resumeId: string, archived: boolean): Promise<ResumeDto> {
+  return apiRequest<ResumeDto>(`/api/resumes/${encodeURIComponent(resumeId)}/archive`, {
+    method: 'PATCH',
+    body: { archived }
   });
 }
 

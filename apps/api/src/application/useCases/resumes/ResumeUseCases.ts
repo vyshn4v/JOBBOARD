@@ -8,6 +8,11 @@ import {
   normalizeRequiredText
 } from '../../validation/inputValidators.js';
 import type { ResolveGoogleAccessTokenUseCase } from '../auth/ResolveGoogleAccessTokenUseCase.js';
+import {
+  extractBaseFileName,
+  formatVersionedFileName,
+  sanitizeResumeFileName
+} from './resumeVersioning.js';
 
 function extractDriveFileIdFromUrl(url: string): string | null {
   const pathMatch = url.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
@@ -48,9 +53,26 @@ export class CreateResumeUseCase {
           ? input.fileSizeBytes
           : 0;
 
+      const rawFileName = normalizeOptionalText(input.fileName) ?? metadata.name;
+      const cleanFileName = sanitizeResumeFileName(rawFileName) || metadata.name;
+      const baseFileName = extractBaseFileName(cleanFileName);
+      const maxVersion = await this.resumes.getMaxVersionByBaseFileName(userId, baseFileName);
+      const requestedVersion =
+        typeof input.version === 'number' &&
+        Number.isInteger(input.version) &&
+        input.version > maxVersion
+          ? input.version
+          : maxVersion + 1;
+      const resolvedFileName =
+        /_v\d+(?:\.[^.]+)?$/i.test(cleanFileName)
+          ? cleanFileName
+          : formatVersionedFileName(cleanFileName, requestedVersion);
+
       return this.resumes.create(userId, {
         title,
-        fileName: normalizeOptionalText(input.fileName) ?? metadata.name,
+        version: requestedVersion,
+        baseFileName,
+        fileName: resolvedFileName,
         mimeType: normalizeOptionalText(input.mimeType) ?? metadata.mimeType,
         fileSizeBytes: metadata.sizeBytes > 0 ? metadata.sizeBytes : fallbackSize,
         driveFileId: metadata.id,
@@ -71,9 +93,17 @@ export class CreateResumeUseCase {
         ? input.fileSizeBytes
         : 0;
 
+    const rawFileName = normalizeOptionalText(input.fileName) ?? title;
+    const cleanFileName = sanitizeResumeFileName(rawFileName) || title;
+    const baseFileName = extractBaseFileName(cleanFileName);
+    const maxVersion = await this.resumes.getMaxVersionByBaseFileName(userId, baseFileName);
+    const version = maxVersion + 1;
+
     return this.resumes.create(userId, {
       title,
-      fileName: normalizeOptionalText(input.fileName) ?? title,
+      version,
+      baseFileName,
+      fileName: cleanFileName,
       mimeType: normalizeOptionalText(input.mimeType) ?? 'application/pdf',
       fileSizeBytes,
       driveFileId: extractDriveFileIdFromUrl(driveUrl),
@@ -85,7 +115,37 @@ export class CreateResumeUseCase {
 export class ListResumesUseCase {
   constructor(private readonly resumes: ResumeRepository) {}
 
-  async execute(userId: string): Promise<ResumeDto[]> {
-    return this.resumes.listByUser(userId);
+  async execute(
+    userId: string,
+    rawFilters?: { query?: string | undefined; archived?: string | undefined }
+  ): Promise<ResumeDto[]> {
+    const filters: { query?: string; archived?: boolean } = {};
+    const archived = normalizeOptionalText(rawFilters?.archived);
+    if (archived) {
+      if (archived !== 'true' && archived !== 'false') {
+        throw new DomainError('VALIDATION', 'archived must be true or false.');
+      }
+      filters.archived = archived === 'true';
+    }
+    const normalizedQuery = normalizeOptionalText(rawFilters?.query);
+    if (normalizedQuery) {
+      filters.query = normalizedQuery;
+    }
+    return this.resumes.listByUser(userId, filters);
+  }
+}
+
+export class SetResumeArchiveUseCase {
+  constructor(private readonly resumes: ResumeRepository) {}
+
+  async execute(userId: string, resumeId: string, rawArchived: unknown): Promise<ResumeDto> {
+    if (typeof rawArchived !== 'boolean') {
+      throw new DomainError('VALIDATION', 'archived must be a boolean.');
+    }
+    const updated = await this.resumes.setArchived(userId, resumeId, rawArchived);
+    if (!updated) {
+      throw new DomainError('NOT_FOUND', 'Resume not found.');
+    }
+    return updated;
   }
 }

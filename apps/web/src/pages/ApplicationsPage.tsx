@@ -300,6 +300,7 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
                         rel="noreferrer"
                       >
                         {job.resumeTitle || 'Resume'}
+                        {job.resumeVersion ? ` (v${job.resumeVersion})` : ''}
                       </a>
                     ) : (
                       '—'

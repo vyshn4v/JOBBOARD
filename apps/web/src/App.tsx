@@ -19,6 +19,7 @@ import { HrContactsPage } from './pages/HrContactsPage.js';
 import { HrDetailsPage } from './pages/HrDetailsPage.js';
 import { LogApplicationPage } from './pages/LogApplicationPage.js';
 import { LoginPage } from './pages/LoginPage.js';
+import { ResumesPage } from './pages/ResumesPage.js';
 import type {
   AppRoute,
   AuthSessionStateDto,
@@ -53,6 +54,9 @@ function parseRouteFromLocation(locationPath: string): AppRoute {
   }
   if (pathname === '/hrs') {
     return { view: 'hrs' };
+  }
+  if (pathname === '/resumes') {
+    return { view: 'resumes' };
   }
   const hrMatch = pathname.match(/^\/hrs\/([^/]+)$/);
   if (hrMatch?.[1]) {
@@ -157,7 +161,8 @@ export function App() {
       companies: 'Companies',
       companyDetails: 'Company details',
       hrs: 'HR Contacts',
-      hrDetails: 'HR contact details'
+      hrDetails: 'HR contact details',
+      resumes: 'Resumes'
     };
     const activeRoute = parseRouteFromLocation(locationUrl);
     const activeTitle = session?.authenticated ? viewTitles[activeRoute.view] : 'Sign in';
@@ -277,6 +282,12 @@ export function App() {
             companies={companies}
             onNavigate={navigate}
             onRefreshShared={refreshSharedData}
+            onNotify={notify}
+          />
+        ) : route.view === 'resumes' ? (
+          <ResumesPage
+            resumes={resumes}
+            onRefresh={refreshSharedData}
             onNotify={notify}
           />
         ) : route.view === 'archive' ? (
