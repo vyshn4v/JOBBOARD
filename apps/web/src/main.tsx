@@ -5,6 +5,7 @@ import './styles/tokens.css';
 import './styles/global.css';
 import './styles/table.css';
 import './styles/forms.css';
+import './styles/leetcode.css';
 
 const rootEl = document.getElementById('root');
 if (rootEl) {

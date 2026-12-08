@@ -32,6 +32,16 @@ import {
   UpdateJobStatusUseCase
 } from '../../application/useCases/jobs/JobApplicationUseCases.js';
 import {
+  DeleteLeetCodeQuestionUseCase,
+  GetLeetCodeDashboardUseCase,
+  ImportSolvedLeetCodeQuestionsUseCase,
+  ListLeetCodeBoardUseCase,
+  SaveLeetCodeQuestionUseCase,
+  SearchLeetCodeCatalogUseCase,
+  SyncLeetCodeCatalogUseCase,
+  UpdateLeetCodeQuestionUseCase
+} from '../../application/useCases/leetcode/LeetCodeUseCases.js';
+import {
   ListCitiesUseCase,
   ListCountriesUseCase,
   ListStatesUseCase
@@ -52,12 +62,14 @@ import type { AuthSessionRepository } from '../../domain/repositories/AuthSessio
 import type { CompanyRepository } from '../../domain/repositories/CompanyRepository.js';
 import type { HrRepository } from '../../domain/repositories/HrRepository.js';
 import type { JobApplicationRepository } from '../../domain/repositories/JobApplicationRepository.js';
+import type { LeetCodeRepository } from '../../domain/repositories/LeetCodeRepository.js';
 import type { ResumeRepository } from '../../domain/repositories/ResumeRepository.js';
 import type { UserRepository } from '../../domain/repositories/UserRepository.js';
 import type { WebsiteRepository } from '../../domain/repositories/WebsiteRepository.js';
 import type { DatabaseHealthPort } from '../../domain/services/DatabaseHealthPort.js';
 import type { DriveStoragePort } from '../../domain/services/DriveStoragePort.js';
 import type { GoogleOAuthPort } from '../../domain/services/GoogleOAuthPort.js';
+import type { LeetCodeCatalogPort } from '../../domain/services/LeetCodeCatalogPort.js';
 import type { LocationCatalogPort } from '../../domain/services/LocationCatalogPort.js';
 import { loadEnv, type AppEnv } from '../../infrastructure/config/env.js';
 import { createPgPool, PgDatabaseHealthAdapter } from '../../infrastructure/db/pool.js';
@@ -65,11 +77,13 @@ import { PgAuthSessionRepository } from '../../infrastructure/db/repositories/Pg
 import { PgCompanyRepository } from '../../infrastructure/db/repositories/PgCompanyRepository.js';
 import { PgHrRepository } from '../../infrastructure/db/repositories/PgHrRepository.js';
 import { PgJobApplicationRepository } from '../../infrastructure/db/repositories/PgJobApplicationRepository.js';
+import { PgLeetCodeRepository } from '../../infrastructure/db/repositories/PgLeetCodeRepository.js';
 import { PgResumeRepository } from '../../infrastructure/db/repositories/PgResumeRepository.js';
 import { PgUserRepository } from '../../infrastructure/db/repositories/PgUserRepository.js';
 import { PgWebsiteRepository } from '../../infrastructure/db/repositories/PgWebsiteRepository.js';
 import { GoogleDriveClient } from '../../infrastructure/google/GoogleDriveClient.js';
 import { GoogleOAuthClient } from '../../infrastructure/google/GoogleOAuthClient.js';
+import { LeetCodeGraphqlClient } from '../../infrastructure/leetcode/LeetCodeGraphqlClient.js';
 import { CountryStateCityClient } from '../../infrastructure/location/CountryStateCityClient.js';
 import { AesGcmCipher } from '../../infrastructure/security/AesGcmCipher.js';
 import { CookieSigner } from '../../infrastructure/security/CookieSigner.js';
@@ -80,6 +94,7 @@ import { createDriveController } from './controllers/driveController.js';
 import { createHealthController } from './controllers/healthController.js';
 import { createHrController } from './controllers/hrController.js';
 import { createJobController } from './controllers/jobController.js';
+import { createLeetCodeController } from './controllers/leetcodeController.js';
 import { createLocationController } from './controllers/locationController.js';
 import { createResumeController } from './controllers/resumeController.js';
 import { createWebsiteController } from './controllers/websiteController.js';
@@ -108,9 +123,11 @@ export interface AppServerOverrides {
   hrs?: HrRepository | undefined;
   resumes?: ResumeRepository | undefined;
   jobs?: JobApplicationRepository | undefined;
+  leetcode?: LeetCodeRepository | undefined;
   googleOAuth?: GoogleOAuthPort | undefined;
   driveStorage?: DriveStoragePort | undefined;
   locationCatalog?: LocationCatalogPort | undefined;
+  leetcodeCatalog?: LeetCodeCatalogPort | undefined;
   staticDir?: string | null | undefined;
 }
 
@@ -128,6 +145,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   const hrs = overrides.hrs ?? new PgHrRepository(pool);
   const resumes = overrides.resumes ?? new PgResumeRepository(pool);
   const jobs = overrides.jobs ?? new PgJobApplicationRepository(pool);
+  const leetcodeRepo = overrides.leetcode ?? new PgLeetCodeRepository(pool);
 
   const googleOAuth =
     overrides.googleOAuth ??
@@ -142,6 +160,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   const driveStorage = overrides.driveStorage ?? new GoogleDriveClient();
   const locationCatalog =
     overrides.locationCatalog ?? new CountryStateCityClient(env.countryStateCityApiKey ?? '');
+  const leetcodeCatalog = overrides.leetcodeCatalog ?? new LeetCodeGraphqlClient();
 
   const tokenCipher = new AesGcmCipher(env.sessionSecret);
   const cookieSigner = new CookieSigner(env.sessionSecret);
@@ -237,6 +256,17 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     listCities: new ListCitiesUseCase(locationCatalog)
   });
 
+  const leetcodeController = createLeetCodeController({
+    getDashboard: new GetLeetCodeDashboardUseCase(leetcodeRepo),
+    searchCatalog: new SearchLeetCodeCatalogUseCase(leetcodeRepo),
+    syncCatalog: new SyncLeetCodeCatalogUseCase(leetcodeRepo, leetcodeCatalog),
+    listBoard: new ListLeetCodeBoardUseCase(leetcodeRepo),
+    saveQuestion: new SaveLeetCodeQuestionUseCase(leetcodeRepo),
+    updateQuestion: new UpdateLeetCodeQuestionUseCase(leetcodeRepo),
+    deleteQuestion: new DeleteLeetCodeQuestionUseCase(leetcodeRepo),
+    importSolved: new ImportSolvedLeetCodeQuestionsUseCase(leetcodeRepo)
+  });
+
   const requireAuth = createRequireAuth(validateSession, cookieSigner);
   const router = new HttpRouter();
 
@@ -295,6 +325,27 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     'GET',
     '/api/locations/countries/:countryIso2/states/:stateIso2/cities',
     requireAuth(locationController.listCities)
+  );
+
+  router.register('GET', '/api/leetcode/dashboard', requireAuth(leetcodeController.getDashboard));
+  router.register('GET', '/api/leetcode/search', requireAuth(leetcodeController.searchCatalog));
+  router.register('POST', '/api/leetcode/sync', requireAuth(leetcodeController.syncCatalog));
+  router.register('GET', '/api/leetcode/questions', requireAuth(leetcodeController.listBoard));
+  router.register(
+    'POST',
+    '/api/leetcode/questions/import',
+    requireAuth(leetcodeController.importSolved)
+  );
+  router.register('POST', '/api/leetcode/questions', requireAuth(leetcodeController.saveQuestion));
+  router.register(
+    'PATCH',
+    '/api/leetcode/questions/:id',
+    requireAuth(leetcodeController.updateQuestion)
+  );
+  router.register(
+    'DELETE',
+    '/api/leetcode/questions/:id',
+    requireAuth(leetcodeController.deleteQuestion)
   );
 
   const serveStatic = createStaticFileHandler(resolveWebDistDirectory(overrides.staticDir));

@@ -6,3 +6,6 @@ export * from './contracts/hr.js';
 export * from './contracts/resume.js';
 export * from './contracts/jobApplication.js';
 export * from './contracts/location.js';
+export * from './contracts/leetcode.js';
+export * from './utils/leetcodeSolvedParser.js';
+export * from './utils/leetcodeUrgency.js';

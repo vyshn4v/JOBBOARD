@@ -17,6 +17,7 @@ import { CompaniesPage } from './pages/CompaniesPage.js';
 import { CompanyDetailsPage } from './pages/CompanyDetailsPage.js';
 import { HrContactsPage } from './pages/HrContactsPage.js';
 import { HrDetailsPage } from './pages/HrDetailsPage.js';
+import { LeetCodePage } from './pages/LeetCodePage.js';
 import { LogApplicationPage } from './pages/LogApplicationPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { ResumesPage } from './pages/ResumesPage.js';
@@ -57,6 +58,15 @@ function parseRouteFromLocation(locationPath: string): AppRoute {
   }
   if (pathname === '/resumes') {
     return { view: 'resumes' };
+  }
+  if (pathname === '/leetcode') {
+    return { view: 'leetcode', tab: 'dashboard' };
+  }
+  if (pathname === '/leetcode/board') {
+    return { view: 'leetcode', tab: 'board' };
+  }
+  if (pathname === '/leetcode/search') {
+    return { view: 'leetcode', tab: 'search' };
   }
   const hrMatch = pathname.match(/^\/hrs\/([^/]+)$/);
   if (hrMatch?.[1]) {
@@ -162,10 +172,19 @@ export function App() {
       companyDetails: 'Company details',
       hrs: 'HR Contacts',
       hrDetails: 'HR contact details',
-      resumes: 'Resumes'
+      resumes: 'Resumes',
+      leetcode: 'LeetCode Dashboard'
     };
     const activeRoute = parseRouteFromLocation(locationUrl);
-    const activeTitle = session?.authenticated ? viewTitles[activeRoute.view] : 'Sign in';
+    const activeTitle = session?.authenticated
+      ? activeRoute.view === 'leetcode'
+        ? activeRoute.tab === 'board'
+          ? 'LeetBoard'
+          : activeRoute.tab === 'search'
+            ? 'Search LeetCode Questions'
+            : 'LeetCode Dashboard'
+        : viewTitles[activeRoute.view]
+      : 'Sign in';
     document.title = `${activeTitle} | jobboard tracker`;
   }, [locationUrl, session?.authenticated]);
 
@@ -288,6 +307,12 @@ export function App() {
           <ResumesPage
             resumes={resumes}
             onRefresh={refreshSharedData}
+            onNotify={notify}
+          />
+        ) : route.view === 'leetcode' ? (
+          <LeetCodePage
+            activeTab={route.tab}
+            onNavigate={navigate}
             onNotify={notify}
           />
         ) : route.view === 'archive' ? (

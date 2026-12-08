@@ -10,7 +10,8 @@ export type AppRoute =
   | { view: 'companyDetails'; companyId: string }
   | { view: 'hrs' }
   | { view: 'hrDetails'; hrId: string }
-  | { view: 'resumes' };
+  | { view: 'resumes' }
+  | { view: 'leetcode'; tab: 'dashboard' | 'board' | 'search' };
 
 export interface DriveFolderStatus {
   folderId: string | null;

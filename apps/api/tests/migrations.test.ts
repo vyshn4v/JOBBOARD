@@ -139,4 +139,14 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   assert.match(resumeVersionsSql, /ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1/);
   assert.match(resumeVersionsSql, /ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ/);
   assert.equal(forbiddenCommentPattern.test(resumeVersionsSql), false);
+
+  const leetcodeMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/006_leetcode_tracking.sql'
+  );
+  const leetcodeSql = fs.readFileSync(leetcodeMigrationPath, 'utf8');
+  assert.match(leetcodeSql, /CREATE TABLE IF NOT EXISTS leetcode_catalog_meta/);
+  assert.match(leetcodeSql, /CREATE TABLE IF NOT EXISTS leetcode_catalog_questions/);
+  assert.match(leetcodeSql, /CREATE TABLE IF NOT EXISTS leetcode_questions/);
+  assert.equal(forbiddenCommentPattern.test(leetcodeSql), false);
 });

@@ -281,6 +281,32 @@
   --col-7: "Action";
 }
 
+#leetcode-daily-table {
+  --col-2: "Track";
+  --col-3: "Difficulty";
+  --col-4: "Date";
+  --col-5: "Status";
+  --col-6: "Notes";
+  --col-7: "Action";
+}
+
+#leetcode-board-table {
+  --col-2: "Track";
+  --col-3: "Difficulty";
+  --col-4: "Date";
+  --col-5: "Status";
+  --col-6: "Notes";
+  --col-7: "Action";
+}
+
+#leetcode-search-table {
+  --col-2: "Track";
+  --col-3: "Difficulty";
+  --col-4: "Acceptance";
+  --col-5: "Tags";
+  --col-6: "Action";
+}
+
 @container (width < 700px) {
   .stripe-table,
   .stripe-table thead,

@@ -120,6 +120,7 @@ export function Navbar({
     { label: 'Companies', path: '/companies', view: 'companies' },
     { label: 'HR Contacts', path: '/hrs', view: 'hrs' },
     { label: 'Resumes', path: '/resumes', view: 'resumes' },
+    { label: 'LeetCode', path: '/leetcode', view: 'leetcode' },
     { label: 'Archive', path: '/archive', view: 'archive' }
   ];
 
