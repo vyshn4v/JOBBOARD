@@ -17,7 +17,8 @@ export interface AppEnv {
 function loadNearestEnvFile(): void {
   const candidates = [
     path.resolve(process.cwd(), '.env'),
-    path.resolve(process.cwd(), '../../.env')
+    path.resolve(process.cwd(), '../../.env'),
+    path.resolve(import.meta.dirname, '../../../../../.env')
   ];
   for (const filePath of candidates) {
     if (fs.existsSync(filePath)) {

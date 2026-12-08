@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Pool } from 'pg';
 import { AuthenticateWithGoogleUseCase } from '../../application/useCases/auth/AuthenticateWithGoogleUseCase.js';
 import { GetCurrentUserUseCase } from '../../application/useCases/auth/GetCurrentUserUseCase.js';
@@ -303,7 +306,30 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   return server;
 }
 
-if (import.meta.url === new URL(`file://${process.argv[1]}`).href || process.argv[1]?.endsWith('server.js')) {
+function resolveComparablePath(targetPath: string): string {
+  const absolutePath = path.resolve(targetPath);
+  try {
+    return fs.realpathSync(absolutePath);
+  } catch {
+    return absolutePath;
+  }
+}
+
+export function isServerEntrypoint(
+  moduleUrl: string,
+  argv1: string | undefined = process.argv[1],
+  pmExecPath: string | undefined = process.env.pm_exec_path
+): boolean {
+  const currentFile = resolveComparablePath(fileURLToPath(moduleUrl));
+  return [argv1, pmExecPath].some((candidate) => {
+    if (!candidate || candidate.trim().length === 0) {
+      return false;
+    }
+    return resolveComparablePath(candidate) === currentFile;
+  });
+}
+
+if (isServerEntrypoint(import.meta.url)) {
   const env = loadEnv();
   const server = createAppServer();
   server.listen(env.port, () => {
