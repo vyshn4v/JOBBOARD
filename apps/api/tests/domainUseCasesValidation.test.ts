@@ -1,0 +1,351 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type {
+  CompanyDto,
+  CompanyWebsiteDto,
+  HrContactDto,
+  JobApplicationDetailDto,
+  ResumeDto
+} from '@jobboard/shared';
+import {
+  CreateCompanyUseCase,
+  GetCompanyUseCase,
+  ListCompaniesUseCase,
+  SetCompanyArchiveUseCase,
+  UpdateCompanyUseCase
+} from '../src/application/useCases/companies/CompanyUseCases.js';
+import {
+  CreateHrContactUseCase,
+  GetHrContactUseCase,
+  ListHrContactsUseCase,
+  SetHrArchiveUseCase,
+  UpdateHrContactUseCase
+} from '../src/application/useCases/hrs/HrUseCases.js';
+import {
+  CreateJobApplicationUseCase,
+  ListJobApplicationsUseCase,
+  SetJobArchiveUseCase,
+  UpdateJobStatusUseCase
+} from '../src/application/useCases/jobs/JobApplicationUseCases.js';
+import { CreateResumeUseCase } from '../src/application/useCases/resumes/ResumeUseCases.js';
+import { CreateWebsiteUseCase } from '../src/application/useCases/websites/WebsiteUseCases.js';
+import { DomainError } from '../src/domain/errors/DomainError.js';
+import type { CompanyRepository } from '../src/domain/repositories/CompanyRepository.js';
+import type { HrRepository } from '../src/domain/repositories/HrRepository.js';
+import type { JobApplicationRepository } from '../src/domain/repositories/JobApplicationRepository.js';
+import type { ResumeRepository } from '../src/domain/repositories/ResumeRepository.js';
+import type { WebsiteRepository } from '../src/domain/repositories/WebsiteRepository.js';
+import type { DriveStoragePort } from '../src/domain/services/DriveStoragePort.js';
+import { ResolveGoogleAccessTokenUseCase } from '../src/application/useCases/auth/ResolveGoogleAccessTokenUseCase.js';
+import { AesGcmCipher } from '../src/infrastructure/security/AesGcmCipher.js';
+
+const dummyCompany: CompanyDto = {
+  id: 'c1',
+  name: 'Stripe',
+  industry: null,
+  location: null,
+  notes: null,
+  websites: [],
+  hrCount: 0,
+  applicationCount: 0,
+  archivedAt: null,
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString()
+};
+
+const dummySite: CompanyWebsiteDto = {
+  id: 'w1',
+  companyId: 'c1',
+  url: 'https://stripe.com',
+  label: 'main',
+  isPrimary: true,
+  createdAt: new Date().toISOString()
+};
+
+const dummyHr: HrContactDto = {
+  id: 'h1',
+  companyId: 'c1',
+  companyName: 'Stripe',
+  fullName: 'Ava Recruiter',
+  email: 'ava@stripe.com',
+  phone: null,
+  linkedinUrl: null,
+  roleTitle: null,
+  notes: null,
+  applicationCount: 0,
+  archivedAt: null,
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString()
+};
+
+const dummyResume: ResumeDto = {
+  id: 'r1',
+  title: 'CV',
+  fileName: 'cv.pdf',
+  mimeType: 'application/pdf',
+  fileSizeBytes: 1000,
+  driveFileId: null,
+  driveUrl: 'https://drive.google.com/file/d/123/view',
+  createdAt: new Date().toISOString()
+};
+
+test('Company, Website, and HR use cases validate inputs and map NOT_FOUND cleanly', async () => {
+  let capturedCompanyArchivedFilter: boolean | undefined;
+  const companiesRepo: CompanyRepository = {
+    listByUser: async (_uid, filters) => {
+      capturedCompanyArchivedFilter = filters?.archived;
+      return [];
+    },
+    findById: async () => null,
+    create: async (_uid, input) => ({ ...dummyCompany, name: input.name }),
+    update: async () => null,
+    setArchived: async () => null
+  };
+  const websitesRepo: WebsiteRepository = {
+    listByUser: async () => [],
+    createForCompany: async (_uid, _cid, input) => ({ ...dummySite, url: input.url }),
+    delete: async () => false
+  };
+  let capturedHrArchivedFilter: boolean | undefined;
+  const hrsRepo: HrRepository = {
+    listByUser: async (_uid, filters) => {
+      capturedHrArchivedFilter = filters?.archived;
+      return [];
+    },
+    findById: async () => null,
+    create: async (_uid, input) => ({ ...dummyHr, fullName: input.fullName }),
+    update: async () => null,
+    setArchived: async () => null
+  };
+
+  await assert.rejects(
+    () => new CreateCompanyUseCase(companiesRepo).execute('u1', { name: '   ' }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await assert.rejects(
+    () =>
+      new CreateCompanyUseCase(companiesRepo).execute('u1', {
+        name: 'Stripe',
+        websiteLabel: 'invalid-label',
+        websiteUrl: 'https://stripe.com'
+      }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await assert.rejects(
+    () => new GetCompanyUseCase(companiesRepo).execute('u1', 'missing'),
+    (err) => err instanceof DomainError && err.code === 'NOT_FOUND'
+  );
+  await assert.rejects(
+    () => new UpdateCompanyUseCase(companiesRepo).execute('u1', 'missing', { name: 'Valid' }),
+    (err) => err instanceof DomainError && err.code === 'NOT_FOUND'
+  );
+  await assert.rejects(
+    () => new ListCompaniesUseCase(companiesRepo).execute('u1', { archived: 'nope' }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await new ListCompaniesUseCase(companiesRepo).execute('u1', { archived: 'true' });
+  assert.equal(capturedCompanyArchivedFilter, true);
+  await assert.rejects(
+    () => new SetCompanyArchiveUseCase(companiesRepo).execute('u1', 'c1', 'yes'),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await assert.rejects(
+    () => new SetCompanyArchiveUseCase(companiesRepo).execute('u1', 'missing', true),
+    (err) => err instanceof DomainError && err.code === 'NOT_FOUND'
+  );
+
+  await assert.rejects(
+    () => new CreateWebsiteUseCase(websitesRepo).execute('u1', 'c1', { url: 'ftp://bad.example' }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+
+  await assert.rejects(
+    () =>
+      new CreateHrContactUseCase(hrsRepo).execute('u1', {
+        fullName: 'Ava',
+        email: 'not-an-email'
+      }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await assert.rejects(
+    () => new GetHrContactUseCase(hrsRepo).execute('u1', 'missing'),
+    (err) => err instanceof DomainError && err.code === 'NOT_FOUND'
+  );
+  await assert.rejects(
+    () => new UpdateHrContactUseCase(hrsRepo).execute('u1', 'missing', { fullName: 'Ava' }),
+    (err) => err instanceof DomainError && err.code === 'NOT_FOUND'
+  );
+  await assert.rejects(
+    () => new ListHrContactsUseCase(hrsRepo).execute('u1', { archived: 'nope' }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await new ListHrContactsUseCase(hrsRepo).execute('u1', { archived: 'true' });
+  assert.equal(capturedHrArchivedFilter, true);
+  await assert.rejects(
+    () => new SetHrArchiveUseCase(hrsRepo).execute('u1', 'h1', 'yes'),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await assert.rejects(
+    () => new SetHrArchiveUseCase(hrsRepo).execute('u1', 'missing', true),
+    (err) => err instanceof DomainError && err.code === 'NOT_FOUND'
+  );
+});
+
+test('Job application use cases enforce status, date, company XOR, and resume rules', async () => {
+  let capturedInput: unknown = null;
+  let capturedArchivedFilter: boolean | undefined;
+  const jobsRepo: JobApplicationRepository = {
+    listByUser: async (_uid, filters) => {
+      capturedArchivedFilter = filters?.archived;
+      return [];
+    },
+    findDetailById: async () => null,
+    createAtomic: async (_uid, input) => {
+      capturedInput = input;
+      return {
+        id: 'j1',
+        jobTitle: input.jobTitle,
+        jobUrl: input.jobUrl ?? null,
+        status: input.status ?? 'APPLIED',
+        appliedAt: input.appliedAt ?? '2026-12-07',
+        workMode: null,
+        salaryRange: null,
+        location: null,
+        notes: null,
+        company: {
+          id: 'c1',
+          name: 'Stripe',
+          industry: null,
+          location: null,
+          notes: null,
+          websites: []
+        },
+        selectedWebsite: null,
+        hrContacts: [],
+        resume: dummyResume,
+        statusHistory: [],
+        archivedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      } satisfies JobApplicationDetailDto;
+    },
+    updateStatus: async () => null,
+    update: async () => null,
+    setArchived: async () => null
+  };
+
+  const resumesRepo: ResumeRepository = {
+    listByUser: async () => [],
+    findById: async () => null,
+    create: async () => dummyResume
+  };
+  const driveStorage: DriveStoragePort = {
+    ensureResumesFolder: async () => 'f1',
+    createResumableUploadUrl: async () => 'https://upload',
+    getFileMetadata: async () => ({
+      id: 'd1',
+      name: 'cv.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 1000,
+      webViewLink: 'https://drive.google.com/file/d/d1/view'
+    })
+  };
+  const resolveToken = new ResolveGoogleAccessTokenUseCase(
+    {
+      create: async () => {
+        throw new Error('unused');
+      },
+      findActiveById: async () => null,
+      updateAccessToken: async () => {},
+      deleteById: async () => {}
+    },
+    {
+      buildAuthorizationUrl: () => '',
+      exchangeCode: async () => ({ accessToken: '', refreshToken: null, expiresInSeconds: 1 }),
+      refreshAccessToken: async () => ({ accessToken: '', expiresInSeconds: 1 }),
+      fetchUserProfile: async () => ({
+        email: '',
+        emailVerified: true,
+        name: null,
+        picture: null
+      })
+    },
+    new AesGcmCipher('secret')
+  );
+  const createResume = new CreateResumeUseCase(resumesRepo, driveStorage, resolveToken);
+  const createJob = new CreateJobApplicationUseCase(jobsRepo, createResume);
+
+  await assert.rejects(
+    () =>
+      new ListJobApplicationsUseCase(jobsRepo).execute('u1', {
+        status: 'BOGUS'
+      }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+
+  await assert.rejects(
+    () =>
+      new ListJobApplicationsUseCase(jobsRepo).execute('u1', {
+        archived: 'maybe'
+      }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+
+  await new ListJobApplicationsUseCase(jobsRepo).execute('u1', {});
+  assert.equal(capturedArchivedFilter, undefined);
+
+  await new ListJobApplicationsUseCase(jobsRepo).execute('u1', { archived: 'false' });
+  assert.equal(capturedArchivedFilter, false);
+
+  await new ListJobApplicationsUseCase(jobsRepo).execute('u1', { archived: 'true' });
+  assert.equal(capturedArchivedFilter, true);
+
+  await assert.rejects(
+    () => new SetJobArchiveUseCase(jobsRepo).execute('u1', 'j1', 'true'),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+
+  await assert.rejects(
+    () => new SetJobArchiveUseCase(jobsRepo).execute('u1', 'j1', true),
+    (err) => err instanceof DomainError && err.code === 'NOT_FOUND'
+  );
+
+  await assert.rejects(
+    () =>
+      createJob.execute('u1', 's1', {
+        jobTitle: 'Engineer',
+        companyId: 'c1',
+        newCompany: { name: 'Dup' }
+      }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+
+  await assert.rejects(
+    () =>
+      createJob.execute('u1', 's1', {
+        jobTitle: 'Engineer',
+        companyId: 'c1',
+        appliedAt: '2026-02-30'
+      }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+
+  await assert.rejects(
+    () => new UpdateJobStatusUseCase(jobsRepo).execute('u1', 'j1', 'INVALID_STAGE'),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+
+  const created = await createJob.execute('u1', 's1', {
+    jobTitle: '  Platform Engineer  ',
+    companyId: 'c1',
+    appliedAt: '2026-12-07',
+    hrContactIds: ['h1', 'h1'],
+    newResume: {
+      title: 'Manual Link Resume',
+      driveUrl: 'https://drive.google.com/file/d/abc/view'
+    }
+  });
+
+  assert.equal(created.jobTitle, 'Platform Engineer');
+  assert.ok(capturedInput);
+});

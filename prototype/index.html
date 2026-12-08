@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>jobboard tracker — Prototype</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="live-status" class="status-toast" role="status" aria-live="polite" hidden></div>
+
+  <header class="stripe-header" id="site-header" hidden>
+    <div class="stripe-container header-grid">
+      <a class="brand-lockup" href="#applications">
+        <span class="brand-strong">jobboard</span>
+        <span class="brand-light">tracker</span>
+      </a>
+
+      <nav class="header-nav" aria-label="Primary">
+        <button
+          class="menu-button"
+          id="menu-button"
+          type="button"
+          popovertarget="site-menu"
+          popovertargetaction="toggle"
+          aria-controls="site-menu"
+        >
+          Menu
+        </button>
+        <ul id="site-menu" class="header-nav-list" popover="auto">
+          <li><a href="#applications" data-nav="applications">Applications</a></li>
+          <li><a href="#companies" data-nav="companies">Companies</a></li>
+          <li><a href="#hrs" data-nav="hrs">HR Contacts</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-actions">
+        <span class="account-email">vyshnavpcnaravoor@gmail.com</span>
+        <button type="button" class="btn-link" id="sign-out-btn">Sign out</button>
+        <a href="#log" class="btn btn-stripe" data-nav="log">Log application ›</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="page-main">
+    <section id="view-login" class="login-shell" hidden>
+      <div class="login-card">
+        <div class="brand-lockup login-brand">
+          <span class="brand-strong">jobboard</span>
+          <span class="brand-light">tracker</span>
+        </div>
+        <h1>Track every application. <span class="headline-muted">Keep companies, HRs, and Drive resumes organized.</span></h1>
+
+        <div id="login-error-box" class="alert-error" role="alert" hidden>
+          <strong>403 Forbidden:</strong> Only <code>vyshnavpcnaravoor@gmail.com</code> is permitted via <code>ALLOWED_GOOGLE_EMAIL</code>.
+        </div>
+
+        <div class="login-actions">
+          <button type="button" class="btn btn-stripe btn-block" id="google-login-allowed-btn">
+            Continue with Google (vyshnavpcnaravoor@gmail.com) ›
+          </button>
+          <button type="button" class="btn btn-outline btn-block" id="google-login-blocked-btn">
+            Simulate Other Google Account (Blocked 403)
+          </button>
+        </div>
+
+        <dl class="meta-strip">
+          <div>
+            <dt>Auth Gate</dt>
+            <dd><code>ALLOWED_GOOGLE_EMAIL</code></dd>
+          </div>
+          <div>
+            <dt>Resume Storage</dt>
+            <dd>Google Drive (<code>JOBBOARD Resumes</code>)</dd>
+          </div>
+          <div>
+            <dt>Database</dt>
+            <dd>PostgreSQL 19</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section id="view-applications" class="stripe-container" hidden>
+      <div class="hero-strip">
+        <h1>
+          Job applications.
+          <span class="headline-muted">Search roles, company websites, HR contacts, and Drive resumes.</span>
+        </h1>
+      </div>
+
+      <div class="careers-split">
+        <aside class="filter-rail" aria-label="Application filters">
+          <search>
+            <form id="jobs-filter-form" class="rail-form">
+              <div class="rail-section">
+                <label class="rail-heading" for="jobs-search">Search</label>
+                <div class="stripe-input-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                  </svg>
+                  <input type="search" id="jobs-search" placeholder="Search for a role or HR">
+                </div>
+              </div>
+
+              <div class="rail-section">
+                <span class="rail-heading">Filter by</span>
+                <div class="rail-controls">
+                  <label class="sr-only-label" for="jobs-status-filter">Status</label>
+                  <select id="jobs-status-filter" class="stripe-select" aria-label="Filter by status">
+                    <option value="ALL">Status: All</option>
+                    <option value="SAVED">SAVED</option>
+                    <option value="APPLIED">APPLIED</option>
+                    <option value="SCREENING">SCREENING</option>
+                    <option value="INTERVIEW">INTERVIEW</option>
+                    <option value="OFFER">OFFER</option>
+                    <option value="REJECTED">REJECTED</option>
+                    <option value="WITHDRAWN">WITHDRAWN</option>
+                  </select>
+
+                  <label class="sr-only-label" for="jobs-company-filter">Company</label>
+                  <select id="jobs-company-filter" class="stripe-select" aria-label="Filter by company">
+                    <option value="ALL">Company: All</option>
+                  </select>
+
+                  <label class="sr-only-label" for="jobs-sort-select">Sort by</label>
+                  <select id="jobs-sort-select" class="stripe-select" aria-label="Sort applications">
+                    <option value="recent">Sort: Recent applied</option>
+                    <option value="company">Sort: Company name</option>
+                    <option value="status">Sort: Status</option>
+                  </select>
+                </div>
+                <button type="button" class="btn-link reset-link" id="jobs-filter-reset">Reset filters</button>
+              </div>
+            </form>
+          </search>
+        </aside>
+
+        <div class="rail-content">
+          <div class="table-meta-bar">
+            <span class="count-text" id="jobs-count-label">4 applications</span>
+          </div>
+          <div tabindex="0" role="region" aria-labelledby="jobs-table-caption" class="table-wrapper">
+            <table id="jobs-table" class="stripe-table">
+              <caption id="jobs-table-caption" class="visually-hidden">Logged job applications</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Role</th>
+                  <th scope="col">Company</th>
+                  <th scope="col">Company Website</th>
+                  <th scope="col">Job URL</th>
+                  <th scope="col">HR Contacts</th>
+                  <th scope="col">Resume</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Applied</th>
+                  <th scope="col">Action</th>
+                </tr>
+              </thead>
+              <tbody id="jobs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-details" class="stripe-container narrow-container" hidden>
+      <div class="breadcrumb-row">
+        <a href="#applications" class="accent-link">‹ Back to applications</a>
+      </div>
+
+      <div class="detail-hero">
+        <div>
+          <h1 id="detail-job-title">Application Details</h1>
+          <p class="detail-sub" id="detail-subtitle"></p>
+        </div>
+        <div class="status-editor">
+          <label for="detail-status-select" class="visually-hidden">Application Status</label>
+          <select id="detail-status-select" class="stripe-select">
+            <option value="SAVED">SAVED</option>
+            <option value="APPLIED">APPLIED</option>
+            <option value="SCREENING">SCREENING</option>
+            <option value="INTERVIEW">INTERVIEW</option>
+            <option value="OFFER">OFFER</option>
+            <option value="REJECTED">REJECTED</option>
+            <option value="WITHDRAWN">WITHDRAWN</option>
+          </select>
+          <button type="button" class="btn btn-stripe" id="detail-status-save">Update status ›</button>
+        </div>
+      </div>
+
+      <div class="stripe-grid-cards">
+        <article class="grid-panel">
+          <h2>Role overview</h2>
+          <dl class="detail-dl" id="detail-role-meta"></dl>
+        </article>
+
+        <article class="grid-panel">
+          <h2>Company &amp; websites</h2>
+          <div id="detail-company-info"></div>
+        </article>
+
+        <article class="grid-panel">
+          <div class="panel-head-row">
+            <h2>HR contacts</h2>
+            <button type="button" class="btn btn-outline btn-sm" id="detail-add-hr-btn">+ Attach HR</button>
+          </div>
+          <div id="detail-hrs-list"></div>
+        </article>
+
+        <article class="grid-panel">
+          <h2>Resume (Google Drive)</h2>
+          <div id="detail-resume-info"></div>
+        </article>
+
+        <article class="grid-panel span-two">
+          <h2>Status history</h2>
+          <ol class="timeline" id="detail-status-history"></ol>
+        </article>
+      </div>
+    </section>
+
+    <section id="view-log" class="stripe-container narrow-container" hidden>
+      <div class="breadcrumb-row">
+        <a href="#applications" class="accent-link">‹ Back to applications</a>
+      </div>
+
+      <div class="hero-strip compact-strip">
+        <h1>Log job application. <span class="headline-muted">Store company, websites, HRs, and Drive resume link.</span></h1>
+      </div>
+
+      <form id="log-job-form" class="stripe-form-panel" novalidate>
+        <div id="log-form-error-summary" class="alert-error" role="alert" hidden></div>
+
+        <fieldset class="stripe-fieldset">
+          <legend>1. Job details</legend>
+          <div class="form-grid">
+            <div class="field">
+              <label for="job-title">Job Title <span aria-hidden="true">*</span></label>
+              <input type="text" id="job-title" name="jobTitle" required placeholder="e.g. Backend Software Engineer">
+            </div>
+            <div class="field">
+              <label for="job-url">Job Posting URL</label>
+              <input type="url" id="job-url" name="jobUrl" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="https://stripe.com/jobs/listing/...">
+            </div>
+            <div class="field">
+              <label for="job-status">Initial Status</label>
+              <select id="job-status" name="status">
+                <option value="APPLIED" selected>APPLIED</option>
+                <option value="SAVED">SAVED</option>
+                <option value="SCREENING">SCREENING</option>
+                <option value="INTERVIEW">INTERVIEW</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="job-applied-at">Applied Date</label>
+              <input type="date" id="job-applied-at" name="appliedAt">
+            </div>
+            <div class="field">
+              <label for="job-work-mode">Work Mode</label>
+              <select id="job-work-mode" name="workMode">
+                <option value="Remote">Remote</option>
+                <option value="Hybrid">Hybrid</option>
+                <option value="On-site">On-site</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="job-salary">Salary Range</label>
+              <input type="text" id="job-salary" name="salaryRange" placeholder="e.g. 30 - 40 LPA">
+            </div>
+            <div class="field span-two">
+              <label for="job-notes">Notes</label>
+              <textarea id="job-notes" name="notes" rows="2" placeholder="Role context, referral, interview prep..."></textarea>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="stripe-fieldset">
+          <legend>2. Company &amp; website</legend>
+          <div class="mode-tabs">
+            <label class="mode-tab">
+              <input type="radio" name="companyMode" value="existing" checked>
+              <span>Select existing company</span>
+            </label>
+            <label class="mode-tab">
+              <input type="radio" name="companyMode" value="new">
+              <span>Add new company</span>
+            </label>
+          </div>
+
+          <div id="company-existing-panel" class="form-grid">
+            <div class="field">
+              <label for="existing-company-select">Company <span aria-hidden="true">*</span></label>
+              <select id="existing-company-select"></select>
+            </div>
+            <div class="field">
+              <label for="existing-website-select">Company Website</label>
+              <select id="existing-website-select"></select>
+            </div>
+            <div class="field span-two" id="existing-company-new-website-wrap" hidden>
+              <label for="existing-company-new-website">New Company Website URL</label>
+              <input type="url" id="existing-company-new-website" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="https://careers.company.com">
+            </div>
+          </div>
+
+          <div id="company-new-panel" class="form-grid" hidden>
+            <div class="field">
+              <label for="new-company-name">Company Name <span aria-hidden="true">*</span></label>
+              <input type="text" id="new-company-name" placeholder="e.g. Stripe">
+            </div>
+            <div class="field">
+              <label for="new-company-industry">Industry</label>
+              <input type="text" id="new-company-industry" placeholder="e.g. Financial Infrastructure">
+            </div>
+            <div class="field">
+              <label for="new-company-location">Location</label>
+              <input type="text" id="new-company-location" placeholder="e.g. Bengaluru / Remote">
+            </div>
+            <div class="field">
+              <label for="new-company-website">Company Website URL</label>
+              <input type="url" id="new-company-website" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="https://stripe.com">
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="stripe-fieldset">
+          <legend>3. HR contacts (select available &amp; add new)</legend>
+          <div class="hr-picker-bar">
+            <div class="field grow-field">
+              <label for="hr-picker-search">Filter available HRs</label>
+              <input type="search" id="hr-picker-search" placeholder="Search HR name, email, or company">
+            </div>
+            <button type="button" class="btn btn-outline" id="toggle-inline-hr-btn">+ Create new HR</button>
+          </div>
+
+          <div id="hr-checklist" class="hr-checklist"></div>
+
+          <div id="inline-new-hr-panel" class="inline-subform" hidden>
+            <h3>New HR contact</h3>
+            <div class="form-grid">
+              <div class="field">
+                <label for="inline-hr-name">Full Name</label>
+                <input type="text" id="inline-hr-name" placeholder="e.g. Ananya Nair">
+              </div>
+              <div class="field">
+                <label for="inline-hr-role">Role Title</label>
+                <input type="text" id="inline-hr-role" placeholder="e.g. Technical Recruiter">
+              </div>
+              <div class="field">
+                <label for="inline-hr-email">Email</label>
+                <input type="email" id="inline-hr-email" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="ananya@company.com">
+              </div>
+              <div class="field">
+                <label for="inline-hr-phone">Phone</label>
+                <input type="tel" id="inline-hr-phone" placeholder="+91 98765 43210">
+              </div>
+              <div class="field span-two">
+                <label for="inline-hr-linkedin">LinkedIn URL</label>
+                <input type="url" id="inline-hr-linkedin" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="https://linkedin.com/in/ananya">
+              </div>
+            </div>
+            <div class="inline-actions">
+              <button type="button" class="btn btn-stripe btn-sm" id="add-inline-hr-btn">Save &amp; select HR</button>
+              <button type="button" class="btn btn-outline btn-sm" id="cancel-inline-hr-btn">Cancel</button>
+            </div>
+          </div>
+        </fieldset>
+
+        <fieldset class="stripe-fieldset">
+          <legend>4. Resume (Google Drive)</legend>
+          <div class="mode-tabs">
+            <label class="mode-tab">
+              <input type="radio" name="resumeMode" value="existing" checked>
+              <span>Select existing resume</span>
+            </label>
+            <label class="mode-tab">
+              <input type="radio" name="resumeMode" value="upload">
+              <span>Upload new to Drive</span>
+            </label>
+            <label class="mode-tab">
+              <input type="radio" name="resumeMode" value="url">
+              <span>Paste Drive URL</span>
+            </label>
+          </div>
+
+          <div id="resume-existing-panel" class="form-grid">
+            <div class="field span-two">
+              <label for="existing-resume-select">Saved Drive Resumes</label>
+              <select id="existing-resume-select"></select>
+            </div>
+          </div>
+
+          <div id="resume-upload-panel" class="form-grid" hidden>
+            <div class="field">
+              <label for="upload-resume-title">Resume Title</label>
+              <input type="text" id="upload-resume-title" placeholder="e.g. Backend Node.js Resume 2026">
+            </div>
+            <div class="field">
+              <label for="upload-resume-file">Select PDF / DOCX (Direct PUT to Drive)</label>
+              <input type="file" id="upload-resume-file" accept=".pdf,.doc,.docx">
+            </div>
+            <div class="span-two upload-status-box" id="upload-progress-box" hidden>
+              <div class="upload-meta">
+                <span id="upload-stage-label">Requesting pre-authorized Drive URL...</span>
+                <span id="upload-percent-label">0%</span>
+              </div>
+              <progress id="upload-progress-bar" value="0" max="100"></progress>
+            </div>
+          </div>
+
+          <div id="resume-url-panel" class="form-grid" hidden>
+            <div class="field">
+              <label for="url-resume-title">Resume Title</label>
+              <input type="text" id="url-resume-title" placeholder="e.g. Tailored Fullstack Resume">
+            </div>
+            <div class="field">
+              <label for="url-resume-link">Google Drive URL</label>
+              <input type="url" id="url-resume-link" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="https://drive.google.com/file/d/.../view">
+            </div>
+          </div>
+        </fieldset>
+
+        <div class="form-footer">
+          <a href="#applications" class="btn btn-outline">Cancel</a>
+          <button type="submit" class="btn btn-stripe">Save application ›</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="view-companies" class="stripe-container" hidden>
+      <div class="hero-strip">
+        <h1>Companies. <span class="headline-muted">Directory of saved companies and their website links.</span></h1>
+        <button type="button" class="btn btn-stripe" id="open-company-dialog-btn">+ Add company</button>
+      </div>
+
+      <div class="careers-split">
+        <aside class="filter-rail" aria-label="Company filters">
+          <search>
+            <form class="rail-form">
+              <div class="rail-section">
+                <label class="rail-heading" for="companies-search">Search</label>
+                <div class="stripe-input-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                  </svg>
+                  <input type="search" id="companies-search" placeholder="Search company or website">
+                </div>
+              </div>
+            </form>
+          </search>
+        </aside>
+
+        <div class="rail-content">
+          <div class="table-meta-bar">
+            <span class="count-text" id="companies-count-label">4 companies</span>
+          </div>
+          <div tabindex="0" role="region" aria-labelledby="companies-table-caption" class="table-wrapper">
+            <table id="companies-table" class="stripe-table">
+              <caption id="companies-table-caption" class="visually-hidden">Companies and linked websites</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Company</th>
+                  <th scope="col">Industry</th>
+                  <th scope="col">Location</th>
+                  <th scope="col">Websites</th>
+                  <th scope="col">HRs</th>
+                  <th scope="col">Apps</th>
+                  <th scope="col">Action</th>
+                </tr>
+              </thead>
+              <tbody id="companies-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-hrs" class="stripe-container" hidden>
+      <div class="hero-strip">
+        <h1>HR contacts. <span class="headline-muted">Recruiters and hiring contacts across your applications.</span></h1>
+        <button type="button" class="btn btn-stripe" id="open-hr-dialog-btn">+ Add HR contact</button>
+      </div>
+
+      <div class="careers-split">
+        <aside class="filter-rail" aria-label="HR contact filters">
+          <search>
+            <form class="rail-form">
+              <div class="rail-section">
+                <label class="rail-heading" for="hrs-search">Search</label>
+                <div class="stripe-input-icon">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                  </svg>
+                  <input type="search" id="hrs-search" placeholder="Search HR name, role, or email">
+                </div>
+              </div>
+              <div class="rail-section">
+                <span class="rail-heading">Filter by</span>
+                <label class="sr-only-label" for="hrs-company-filter">Company</label>
+                <select id="hrs-company-filter" class="stripe-select" aria-label="Filter HRs by company">
+                  <option value="ALL">Company: All</option>
+                </select>
+              </div>
+            </form>
+          </search>
+        </aside>
+
+        <div class="rail-content">
+          <div class="table-meta-bar">
+            <span class="count-text" id="hrs-count-label">5 contacts</span>
+          </div>
+          <div tabindex="0" role="region" aria-labelledby="hrs-table-caption" class="table-wrapper">
+            <table id="hrs-table" class="stripe-table">
+              <caption id="hrs-table-caption" class="visually-hidden">HR contacts directory</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Contact</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Company</th>
+                  <th scope="col">Email</th>
+                  <th scope="col">Phone</th>
+                  <th scope="col">LinkedIn</th>
+                  <th scope="col">Apps</th>
+                </tr>
+              </thead>
+              <tbody id="hrs-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="company-dialog" class="modal-dialog" closedby="any">
+    <div class="dialog-header">
+      <h2>Add company</h2>
+      <button type="button" class="btn btn-outline btn-sm" id="close-company-dialog-btn">Close</button>
+    </div>
+    <form id="company-dialog-form" class="dialog-form">
+      <div class="field">
+        <label for="dialog-company-name">Company Name <span aria-hidden="true">*</span></label>
+        <input type="text" id="dialog-company-name" required>
+      </div>
+      <div class="field">
+        <label for="dialog-company-industry">Industry</label>
+        <input type="text" id="dialog-company-industry">
+      </div>
+      <div class="field">
+        <label for="dialog-company-location">Location</label>
+        <input type="text" id="dialog-company-location">
+      </div>
+      <div class="field">
+        <label for="dialog-company-website">Company Website URL</label>
+        <input type="url" id="dialog-company-website" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="https://example.com">
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-outline" id="cancel-company-dialog-btn">Cancel</button>
+        <button type="submit" class="btn btn-stripe">Save company</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="website-dialog" class="modal-dialog" closedby="any">
+    <div class="dialog-header">
+      <h2 id="website-dialog-title">Add website</h2>
+      <button type="button" class="btn btn-outline btn-sm" id="close-website-dialog-btn">Close</button>
+    </div>
+    <form id="website-dialog-form" class="dialog-form">
+      <input type="hidden" id="website-dialog-company-id">
+      <div class="field">
+        <label for="dialog-website-url">Website URL <span aria-hidden="true">*</span></label>
+        <input type="url" id="dialog-website-url" required autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="https://careers.company.com">
+      </div>
+      <div class="field">
+        <label for="dialog-website-label">Label</label>
+        <select id="dialog-website-label">
+          <option value="main">main</option>
+          <option value="careers">careers</option>
+          <option value="linkedin">linkedin</option>
+        </select>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-outline" id="cancel-website-dialog-btn">Cancel</button>
+        <button type="submit" class="btn btn-stripe">Add website</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="hr-dialog" class="modal-dialog" closedby="any">
+    <div class="dialog-header">
+      <h2>Add HR contact</h2>
+      <button type="button" class="btn btn-outline btn-sm" id="close-hr-dialog-btn">Close</button>
+    </div>
+    <form id="hr-dialog-form" class="dialog-form">
+      <div class="field">
+        <label for="dialog-hr-company">Company</label>
+        <select id="dialog-hr-company"></select>
+      </div>
+      <div class="field">
+        <label for="dialog-hr-name">Full Name <span aria-hidden="true">*</span></label>
+        <input type="text" id="dialog-hr-name" required>
+      </div>
+      <div class="field">
+        <label for="dialog-hr-role">Role Title</label>
+        <input type="text" id="dialog-hr-role" placeholder="e.g. Talent Partner">
+      </div>
+      <div class="field">
+        <label for="dialog-hr-email">Email</label>
+        <input type="email" id="dialog-hr-email" autocorrect="off" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="dialog-hr-phone">Phone</label>
+        <input type="tel" id="dialog-hr-phone">
+      </div>
+      <div class="field">
+        <label for="dialog-hr-linkedin">LinkedIn URL</label>
+        <input type="url" id="dialog-hr-linkedin" autocorrect="off" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-outline" id="cancel-hr-dialog-btn">Cancel</button>
+        <button type="submit" class="btn btn-stripe">Save HR contact</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import type { PoolClient } from 'pg';
+import { runMigrations, type MigrationPool } from '../src/infrastructure/db/migrate.js';
+import { PgDatabaseHealthAdapter, withTransaction } from '../src/infrastructure/db/pool.js';
+
+function createFakeMigrationPool(appliedNames: string[], failOnSqlMatch?: string) {
+  const executed: string[] = [];
+  let released = false;
+
+  const client = {
+    async query(sql: string, params?: unknown[]) {
+      executed.push(sql.trim());
+      if (failOnSqlMatch && sql.includes(failOnSqlMatch)) {
+        throw new Error('Synthetic SQL error');
+      }
+      if (sql.includes('INSERT INTO schema_migrations') && Array.isArray(params) && typeof params[0] === 'string') {
+        appliedNames.push(params[0]);
+      }
+      return { rows: [] };
+    },
+    release() {
+      released = true;
+    }
+  } as unknown as PoolClient;
+
+  const pool: MigrationPool = {
+    async query(sql: string) {
+      executed.push(sql.trim());
+      if (sql.includes('SELECT name FROM schema_migrations')) {
+        return { rows: appliedNames.map((name) => ({ name })) };
+      }
+      return { rows: [] };
+    },
+    async connect() {
+      return client;
+    }
+  };
+
+  return { pool, executed, isReleased: () => released };
+}
+
+test('runMigrations applies pending SQL files in sorted order and skips applied ones', async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jobboard-mig-'));
+  try {
+    fs.writeFileSync(path.join(tempDir, '002_second.sql'), 'CREATE TABLE two (id INT);');
+    fs.writeFileSync(path.join(tempDir, '001_first.sql'), 'CREATE TABLE one (id INT);');
+    fs.writeFileSync(path.join(tempDir, 'ignore.txt'), 'not sql');
+
+    const appliedNames = ['001_first.sql'];
+    const fake = createFakeMigrationPool(appliedNames);
+
+    const newlyApplied = await runMigrations(fake.pool, tempDir);
+    assert.deepEqual(newlyApplied, ['002_second.sql']);
+    assert.deepEqual(appliedNames, ['001_first.sql', '002_second.sql']);
+    assert.equal(fake.executed.includes('BEGIN'), true);
+    assert.equal(fake.executed.includes('COMMIT'), true);
+    assert.equal(fake.isReleased(), true);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('withTransaction rolls back and releases client on failure', async () => {
+  const fake = createFakeMigrationPool([], 'FAIL_SQL');
+
+  await assert.rejects(async () => {
+    await withTransaction(fake.pool, async (client) => {
+      await client.query('FAIL_SQL');
+    });
+  }, /Synthetic SQL error/);
+
+  assert.equal(fake.executed.includes('BEGIN'), true);
+  assert.equal(fake.executed.includes('ROLLBACK'), true);
+  assert.equal(fake.executed.includes('COMMIT'), false);
+  assert.equal(fake.isReleased(), true);
+});
+
+test('PgDatabaseHealthAdapter returns not_configured when pool is null', async () => {
+  const adapter = new PgDatabaseHealthAdapter(null);
+  assert.equal(await adapter.checkConnectivity(), 'not_configured');
+});
+
+test('001_initial_schema.sql defines all 9 normalized tables without SQL comments', () => {
+  const schemaPath = path.resolve(process.cwd(), 'src/infrastructure/db/migrations/001_initial_schema.sql');
+  const sql = fs.readFileSync(schemaPath, 'utf8');
+
+  const expectedTables = [
+    'users',
+    'companies',
+    'company_websites',
+    'hr_contacts',
+    'resumes',
+    'job_applications',
+    'job_application_hrs',
+    'application_status_history',
+    'auth_sessions'
+  ];
+
+  for (const table of expectedTables) {
+    assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`));
+  }
+
+  const forbiddenCommentPattern = new RegExp(`-${'-'}|/${'\\*'}`);
+  assert.equal(forbiddenCommentPattern.test(sql), false);
+
+  const archiveMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/002_archive_job_applications.sql'
+  );
+  const archiveSql = fs.readFileSync(archiveMigrationPath, 'utf8');
+  assert.match(archiveSql, /ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ/);
+  assert.equal(forbiddenCommentPattern.test(archiveSql), false);
+
+  const hrArchiveMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/003_archive_hr_contacts.sql'
+  );
+  const hrArchiveSql = fs.readFileSync(hrArchiveMigrationPath, 'utf8');
+  assert.match(hrArchiveSql, /ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ/);
+  assert.equal(forbiddenCommentPattern.test(hrArchiveSql), false);
+
+  const companyArchiveMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/004_archive_companies.sql'
+  );
+  const companyArchiveSql = fs.readFileSync(companyArchiveMigrationPath, 'utf8');
+  assert.match(companyArchiveSql, /ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ/);
+  assert.equal(forbiddenCommentPattern.test(companyArchiveSql), false);
+});

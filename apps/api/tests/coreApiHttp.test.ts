@@ -1,0 +1,710 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type {
+  CompanyDto,
+  CompanyWebsiteDto,
+  CreateCompanyInput,
+  CreateHrContactInput,
+  CreateJobApplicationInput,
+  HrContactDto,
+  JobApplicationDetailDto,
+  JobApplicationListItemDto,
+  ResumeDto,
+  UpdateJobApplicationInput
+} from '@jobboard/shared';
+import type { AuthSession } from '../src/domain/entities/AuthSession.js';
+import type { User } from '../src/domain/entities/User.js';
+import type { AuthSessionRepository } from '../src/domain/repositories/AuthSessionRepository.js';
+import type { CompanyRepository } from '../src/domain/repositories/CompanyRepository.js';
+import type { HrRepository } from '../src/domain/repositories/HrRepository.js';
+import type { JobApplicationRepository } from '../src/domain/repositories/JobApplicationRepository.js';
+import type { ResumeRepository } from '../src/domain/repositories/ResumeRepository.js';
+import type { UserRepository } from '../src/domain/repositories/UserRepository.js';
+import type { WebsiteRepository } from '../src/domain/repositories/WebsiteRepository.js';
+import type { DriveStoragePort } from '../src/domain/services/DriveStoragePort.js';
+import type { GoogleOAuthPort } from '../src/domain/services/GoogleOAuthPort.js';
+import type { AppEnv } from '../src/infrastructure/config/env.js';
+import { AesGcmCipher } from '../src/infrastructure/security/AesGcmCipher.js';
+import { CookieSigner } from '../src/infrastructure/security/CookieSigner.js';
+import { createAppServer } from '../src/interfaces/http/server.js';
+
+function createHttpPhase4Harness() {
+  const env: AppEnv = {
+    port: 0,
+    nodeEnv: 'development',
+    appOrigin: 'http://localhost:4000',
+    databaseUrl: '',
+    allowedGoogleEmail: 'vyshnavpcnaravoor@gmail.com',
+    googleClientId: 'mock-client',
+    googleClientSecret: 'mock-secret',
+    googleRedirectUri: 'http://localhost:4000/api/auth/google/callback',
+    googleDriveFolderId: '',
+    sessionSecret: 'phase4-http-test-session-secret-key'
+  };
+
+  const cipher = new AesGcmCipher(env.sessionSecret);
+  const signer = new CookieSigner(env.sessionSecret);
+
+  const user: User = {
+    id: '11111111-1111-4111-8111-111111111111',
+    email: 'vyshnavpcnaravoor@gmail.com',
+    fullName: 'Vyshnav P C',
+    avatarUrl: null,
+    driveFolderId: null,
+    createdAt: new Date(),
+    updatedAt: new Date()
+  };
+
+  const session: AuthSession = {
+    id: '22222222-2222-4222-8222-222222222222',
+    userId: user.id,
+    encryptedAccessToken: cipher.encrypt('oauth-access-token'),
+    encryptedRefreshToken: cipher.encrypt('oauth-refresh-token'),
+    accessTokenExpiresAt: new Date(Date.now() + 3600_000),
+    createdAt: new Date(),
+    expiresAt: new Date(Date.now() + 86_400_000)
+  };
+
+  const companiesList: CompanyDto[] = [];
+  const websitesList: CompanyWebsiteDto[] = [];
+  const hrsList: HrContactDto[] = [];
+  const resumesList: ResumeDto[] = [];
+  const jobsMap = new Map<string, JobApplicationDetailDto>();
+
+  const users: UserRepository = {
+    findById: async (id) => (id === user.id ? user : null),
+    findByEmail: async () => user,
+    upsertByEmail: async () => user,
+    updateDriveFolderId: async (_uid, folderId) => {
+      user.driveFolderId = folderId;
+    }
+  };
+
+  const authSessions: AuthSessionRepository = {
+    create: async () => session,
+    findActiveById: async (id) => (id === session.id ? session : null),
+    updateAccessToken: async () => {},
+    deleteById: async () => {}
+  };
+
+  const companies: CompanyRepository = {
+    listByUser: async (_uid, filters) =>
+      companiesList.filter((c) => {
+        const showArchived = filters?.archived === true;
+        return (c.archivedAt !== null) === showArchived;
+      }),
+    findById: async (_uid, id) => companiesList.find((c) => c.id === id) ?? null,
+    create: async (_uid, input: CreateCompanyInput) => {
+      const id = `c0000000-0000-4000-8000-00000000000${companiesList.length + 1}`;
+      const website: CompanyWebsiteDto[] = input.websiteUrl
+        ? [
+            {
+              id: `w0000000-0000-4000-8000-00000000000${websitesList.length + 1}`,
+              companyId: id,
+              url: input.websiteUrl,
+              label: input.websiteLabel ?? 'main',
+              isPrimary: true,
+              createdAt: new Date().toISOString()
+            }
+          ]
+        : [];
+      websitesList.push(...website);
+      const created: CompanyDto = {
+        id,
+        name: input.name,
+        industry: input.industry ?? null,
+        location: input.location ?? null,
+        notes: input.notes ?? null,
+        websites: website,
+        hrCount: 0,
+        applicationCount: 0,
+        archivedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      companiesList.push(created);
+      return created;
+    },
+    update: async (_uid, id, input) => {
+      const target = companiesList.find((c) => c.id === id);
+      if (!target) {
+        return null;
+      }
+      if (input.name !== undefined) target.name = input.name;
+      if (input.industry !== undefined) target.industry = input.industry;
+      if (input.location !== undefined) target.location = input.location;
+      if (input.notes !== undefined) target.notes = input.notes;
+      return target;
+    },
+    setArchived: async (_uid, id, archived) => {
+      const target = companiesList.find((c) => c.id === id);
+      if (!target) {
+        return null;
+      }
+      target.archivedAt = archived ? (target.archivedAt ?? new Date().toISOString()) : null;
+      return target;
+    }
+  };
+
+  const websites: WebsiteRepository = {
+    listByUser: async (_uid, companyId) =>
+      companyId ? websitesList.filter((w) => w.companyId === companyId) : websitesList,
+    createForCompany: async (_uid, companyId, input) => {
+      const created: CompanyWebsiteDto = {
+        id: `w0000000-0000-4000-8000-00000000000${websitesList.length + 1}`,
+        companyId,
+        url: input.url,
+        label: input.label ?? 'main',
+        isPrimary: input.isPrimary ?? false,
+        createdAt: new Date().toISOString()
+      };
+      websitesList.push(created);
+      const comp = companiesList.find((c) => c.id === companyId);
+      if (comp) {
+        comp.websites.push(created);
+      }
+      return created;
+    },
+    delete: async (_uid, id) => {
+      const idx = websitesList.findIndex((w) => w.id === id);
+      if (idx === -1) return false;
+      websitesList.splice(idx, 1);
+      return true;
+    }
+  };
+
+  const hrs: HrRepository = {
+    listByUser: async (_uid, filters) =>
+      hrsList.filter((h) => {
+        const showArchived = filters?.archived === true;
+        if ((h.archivedAt !== null) !== showArchived) {
+          return false;
+        }
+        return !filters?.companyId ? true : h.companyId === filters.companyId;
+      }),
+    findById: async (_uid, id) => hrsList.find((h) => h.id === id) ?? null,
+    create: async (_uid, input: CreateHrContactInput) => {
+      const comp = input.companyId ? companiesList.find((c) => c.id === input.companyId) : null;
+      const created: HrContactDto = {
+        id: `h0000000-0000-4000-8000-00000000000${hrsList.length + 1}`,
+        companyId: input.companyId ?? null,
+        companyName: comp?.name ?? null,
+        fullName: input.fullName,
+        email: input.email ?? null,
+        phone: input.phone ?? null,
+        linkedinUrl: input.linkedinUrl ?? null,
+        roleTitle: input.roleTitle ?? null,
+        notes: input.notes ?? null,
+        applicationCount: 0,
+        archivedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      hrsList.push(created);
+      return created;
+    },
+    update: async (_uid, id, input) => {
+      const target = hrsList.find((h) => h.id === id);
+      if (!target) return null;
+      if (input.fullName !== undefined) target.fullName = input.fullName;
+      if (input.roleTitle !== undefined) target.roleTitle = input.roleTitle;
+      return target;
+    },
+    setArchived: async (_uid, id, archived) => {
+      const target = hrsList.find((h) => h.id === id);
+      if (!target) return null;
+      target.archivedAt = archived ? (target.archivedAt ?? new Date().toISOString()) : null;
+      return target;
+    }
+  };
+
+  const resumes: ResumeRepository = {
+    listByUser: async () => resumesList,
+    findById: async (_uid, id) => resumesList.find((r) => r.id === id) ?? null,
+    create: async (_uid, input) => {
+      const created: ResumeDto = {
+        id: `r0000000-0000-4000-8000-00000000000${resumesList.length + 1}`,
+        title: input.title,
+        fileName: input.fileName,
+        mimeType: input.mimeType,
+        fileSizeBytes: input.fileSizeBytes,
+        driveFileId: input.driveFileId,
+        driveUrl: input.driveUrl,
+        createdAt: new Date().toISOString()
+      };
+      resumesList.push(created);
+      return created;
+    }
+  };
+
+  const jobs: JobApplicationRepository = {
+    listByUser: async (_uid, filters) => {
+      const showArchived = filters?.archived === true;
+      const list: JobApplicationListItemDto[] = [];
+      for (const j of jobsMap.values()) {
+        if ((j.archivedAt !== null) !== showArchived) {
+          continue;
+        }
+        list.push({
+          id: j.id,
+          jobTitle: j.jobTitle,
+          jobUrl: j.jobUrl,
+          status: j.status,
+          appliedAt: j.appliedAt,
+          workMode: j.workMode,
+          salaryRange: j.salaryRange,
+          location: j.location,
+          companyId: j.company.id,
+          companyName: j.company.name,
+          websiteId: j.selectedWebsite?.id ?? null,
+          websiteUrl: j.selectedWebsite?.url ?? null,
+          hrContacts: j.hrContacts.map((h) => ({
+            id: h.id,
+            fullName: h.fullName,
+            roleTitle: h.roleTitle,
+            email: h.email
+          })),
+          resumeId: j.resume?.id ?? null,
+          resumeTitle: j.resume?.title ?? null,
+          resumeDriveUrl: j.resume?.driveUrl ?? null,
+          archivedAt: j.archivedAt,
+          createdAt: j.createdAt,
+          updatedAt: j.updatedAt
+        });
+      }
+      return list;
+    },
+    findDetailById: async (_uid, id) => jobsMap.get(id) ?? null,
+    createAtomic: async (_uid, input: CreateJobApplicationInput) => {
+      const comp = input.newCompany
+        ? await companies.create(user.id, input.newCompany)
+        : companiesList.find((c) => c.id === input.companyId);
+      assert.ok(comp);
+
+      const site = input.newWebsiteUrl
+        ? await websites.createForCompany(user.id, comp.id, { url: input.newWebsiteUrl })
+        : comp.websites[0] ?? null;
+
+      const hrContacts = await Promise.all(
+        (input.newHrContacts ?? []).map((h) => hrs.create(user.id, { ...h, companyId: comp.id }))
+      );
+
+      const resume = input.resumeId
+        ? await resumes.findById(user.id, input.resumeId)
+        : null;
+
+      const jobId = `j0000000-0000-4000-8000-00000000000${jobsMap.size + 1}`;
+      const status = input.status ?? 'APPLIED';
+      const detail: JobApplicationDetailDto = {
+        id: jobId,
+        jobTitle: input.jobTitle,
+        jobUrl: input.jobUrl ?? null,
+        status,
+        appliedAt: input.appliedAt ?? '2026-12-07',
+        workMode: input.workMode ?? null,
+        salaryRange: input.salaryRange ?? null,
+        location: input.location ?? null,
+        notes: input.notes ?? null,
+        company: {
+          id: comp.id,
+          name: comp.name,
+          industry: comp.industry,
+          location: comp.location,
+          notes: comp.notes,
+          websites: comp.websites
+        },
+        selectedWebsite: site,
+        hrContacts,
+        resume,
+        statusHistory: [
+          {
+            id: 's0000000-0000-4000-8000-000000000001',
+            fromStatus: null,
+            toStatus: status,
+            changedAt: new Date().toISOString()
+          }
+        ],
+        archivedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      jobsMap.set(jobId, detail);
+      return detail;
+    },
+    updateStatus: async (_uid, id, nextStatus) => {
+      const job = jobsMap.get(id);
+      if (!job) return null;
+      const prev = job.status;
+      job.status = nextStatus;
+      job.statusHistory.unshift({
+        id: `s0000000-0000-4000-8000-00000000000${job.statusHistory.length + 1}`,
+        fromStatus: prev,
+        toStatus: nextStatus,
+        changedAt: new Date().toISOString()
+      });
+      return job;
+    },
+    update: async (_uid, id, input: UpdateJobApplicationInput) => {
+      const job = jobsMap.get(id);
+      if (!job) return null;
+      if (input.jobTitle !== undefined) job.jobTitle = input.jobTitle;
+      return job;
+    },
+    setArchived: async (_uid, id, archived) => {
+      const job = jobsMap.get(id);
+      if (!job) return null;
+      job.archivedAt = archived ? (job.archivedAt ?? new Date().toISOString()) : null;
+      return job;
+    }
+  };
+
+  const googleOAuth: GoogleOAuthPort = {
+    buildAuthorizationUrl: () => '',
+    exchangeCode: async () => ({
+      accessToken: 'token',
+      refreshToken: null,
+      expiresInSeconds: 3600
+    }),
+    refreshAccessToken: async () => ({ accessToken: 'token', expiresInSeconds: 3600 }),
+    fetchUserProfile: async () => ({
+      email: user.email,
+      emailVerified: true,
+      name: user.fullName,
+      picture: null
+    })
+  };
+
+  const driveStorage: DriveStoragePort = {
+    ensureResumesFolder: async () => 'drive-folder-001',
+    createResumableUploadUrl: async (params) =>
+      `https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&name=${encodeURIComponent(params.fileName)}`,
+    getFileMetadata: async (_tok, fileId) => ({
+      id: fileId,
+      name: 'Backend-CV.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 123456,
+      webViewLink: `https://drive.google.com/file/d/${fileId}/view`
+    })
+  };
+
+  const server = createAppServer({
+    env,
+    pool: null,
+    databaseHealth: { checkConnectivity: async () => 'connected' },
+    users,
+    authSessions,
+    companies,
+    websites,
+    hrs,
+    resumes,
+    jobs,
+    googleOAuth,
+    driveStorage
+  });
+
+  const cookie = `jobboard_sid=${encodeURIComponent(signer.sign(session.id))}`;
+  return { server, cookie };
+}
+
+test('Phase 4 HTTP endpoints require authentication and support full Drive + Jobs CRUD flow', async () => {
+  const { server, cookie } = createHttpPhase4Harness();
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    const unauthJobs = await fetch(`${baseUrl}/api/jobs`);
+    assert.equal(unauthJobs.status, 401);
+
+    const folderRes = await fetch(`${baseUrl}/api/drive/folder`, {
+      method: 'POST',
+      headers: { Cookie: cookie }
+    });
+    assert.equal(folderRes.status, 200);
+    const folderJson = (await folderRes.json()) as { folderId: string };
+    assert.equal(folderJson.folderId, 'drive-folder-001');
+
+    const badOriginUpload = await fetch(`${baseUrl}/api/resumes/upload-session`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        Origin: 'https://evil.example',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        fileName: 'cv.pdf',
+        mimeType: 'application/pdf',
+        fileSizeBytes: 1024
+      })
+    });
+    assert.equal(badOriginUpload.status, 403);
+
+    const uploadSessionRes = await fetch(`${baseUrl}/api/resumes/upload-session`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        Origin: 'http://localhost:4000',
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        fileName: 'cv.pdf',
+        mimeType: 'application/pdf',
+        fileSizeBytes: 1024
+      })
+    });
+    assert.equal(uploadSessionRes.status, 201);
+    const uploadSessionJson = (await uploadSessionRes.json()) as {
+      uploadUrl: string;
+      folderId: string;
+    };
+    assert.ok(uploadSessionJson.uploadUrl.includes('uploadType=resumable'));
+
+    const jobRes = await fetch(`${baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        jobTitle: 'Staff Backend Engineer',
+        jobUrl: 'https://stripe.com/jobs/listing/staff-backend',
+        status: 'APPLIED',
+        workMode: 'Hybrid',
+        newCompany: {
+          name: 'Stripe',
+          industry: 'Fintech',
+          websiteUrl: 'https://stripe.com'
+        },
+        newHrContacts: [
+          {
+            fullName: 'Marcus Vance',
+            email: 'marcus@stripe.com',
+            roleTitle: 'Technical Recruiter'
+          },
+          {
+            fullName: 'Elena Rostova',
+            email: 'elena@stripe.com',
+            roleTitle: 'Engineering Manager'
+          }
+        ],
+        newResume: {
+          title: 'Backend Engineer 2026',
+          driveFileId: 'drive-cv-777'
+        }
+      })
+    });
+
+    assert.equal(jobRes.status, 201);
+    const createdJob = (await jobRes.json()) as JobApplicationDetailDto;
+    assert.equal(createdJob.jobTitle, 'Staff Backend Engineer');
+    assert.equal(createdJob.hrContacts.length, 2);
+    assert.equal(createdJob.resume?.driveFileId, 'drive-cv-777');
+
+    const statusRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}/status`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ status: 'INTERVIEW' })
+    });
+    assert.equal(statusRes.status, 200);
+    const updatedJob = (await statusRes.json()) as JobApplicationDetailDto;
+    assert.equal(updatedJob.status, 'INTERVIEW');
+    assert.equal(updatedJob.statusHistory.length, 2);
+
+    const listJobsRes = await fetch(`${baseUrl}/api/jobs`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(listJobsRes.status, 200);
+    const listedJobs = (await listJobsRes.json()) as JobApplicationListItemDto[];
+    assert.equal(listedJobs.length, 1);
+    assert.equal(listedJobs[0]?.hrContacts.length, 2);
+
+    const deleteDisabledRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: cookie }
+    });
+    assert.equal(deleteDisabledRes.status, 404);
+
+    const archiveRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}/archive`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ archived: true })
+    });
+    assert.equal(archiveRes.status, 200);
+    const archivedDetail = (await archiveRes.json()) as JobApplicationDetailDto;
+    assert.ok(archivedDetail.archivedAt);
+
+    const activeAfterArchiveRes = await fetch(`${baseUrl}/api/jobs`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(activeAfterArchiveRes.status, 200);
+    const activeAfterArchive = (await activeAfterArchiveRes.json()) as JobApplicationListItemDto[];
+    assert.equal(activeAfterArchive.length, 0);
+
+    const archivedListRes = await fetch(`${baseUrl}/api/jobs?archived=true`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(archivedListRes.status, 200);
+    const archivedList = (await archivedListRes.json()) as JobApplicationListItemDto[];
+    assert.equal(archivedList.length, 1);
+    assert.equal(archivedList[0]?.id, createdJob.id);
+    assert.ok(archivedList[0]?.archivedAt);
+
+    const restoreRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}/archive`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ archived: false })
+    });
+    assert.equal(restoreRes.status, 200);
+    const restoredDetail = (await restoreRes.json()) as JobApplicationDetailDto;
+    assert.equal(restoredDetail.archivedAt, null);
+
+    const activeAfterRestoreRes = await fetch(`${baseUrl}/api/jobs`, {
+      headers: { Cookie: cookie }
+    });
+    const activeAfterRestore = (await activeAfterRestoreRes.json()) as JobApplicationListItemDto[];
+    assert.equal(activeAfterRestore.length, 1);
+
+    const getCompanyRes = await fetch(`${baseUrl}/api/companies/${createdJob.company.id}`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(getCompanyRes.status, 200);
+    const fetchedCompany = (await getCompanyRes.json()) as CompanyDto;
+    assert.equal(fetchedCompany.name, 'Stripe');
+
+    const updateCompanyRes = await fetch(`${baseUrl}/api/companies/${createdJob.company.id}`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ location: 'Dublin' })
+    });
+    assert.equal(updateCompanyRes.status, 200);
+    const updatedCompany = (await updateCompanyRes.json()) as CompanyDto;
+    assert.equal(updatedCompany.location, 'Dublin');
+
+    const archiveCompanyRes = await fetch(
+      `${baseUrl}/api/companies/${createdJob.company.id}/archive`,
+      {
+        method: 'PATCH',
+        headers: {
+          Cookie: cookie,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ archived: true })
+      }
+    );
+    assert.equal(archiveCompanyRes.status, 200);
+    const archivedCompany = (await archiveCompanyRes.json()) as CompanyDto;
+    assert.ok(archivedCompany.archivedAt);
+
+    const activeCompaniesAfterArchiveRes = await fetch(`${baseUrl}/api/companies`, {
+      headers: { Cookie: cookie }
+    });
+    const activeCompaniesAfterArchive =
+      (await activeCompaniesAfterArchiveRes.json()) as CompanyDto[];
+    assert.equal(
+      activeCompaniesAfterArchive.some((c) => c.id === createdJob.company.id),
+      false
+    );
+
+    const archivedCompaniesRes = await fetch(`${baseUrl}/api/companies?archived=true`, {
+      headers: { Cookie: cookie }
+    });
+    const archivedCompanies = (await archivedCompaniesRes.json()) as CompanyDto[];
+    assert.equal(archivedCompanies.length, 1);
+    assert.equal(archivedCompanies[0]?.id, createdJob.company.id);
+
+    const restoreCompanyRes = await fetch(
+      `${baseUrl}/api/companies/${createdJob.company.id}/archive`,
+      {
+        method: 'PATCH',
+        headers: {
+          Cookie: cookie,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ archived: false })
+      }
+    );
+    assert.equal(restoreCompanyRes.status, 200);
+    const restoredCompany = (await restoreCompanyRes.json()) as CompanyDto;
+    assert.equal(restoredCompany.archivedAt, null);
+
+    const firstHrId = createdJob.hrContacts[0]?.id;
+    assert.ok(firstHrId);
+    const getHrRes = await fetch(`${baseUrl}/api/hrs/${firstHrId}`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(getHrRes.status, 200);
+    const fetchedHr = (await getHrRes.json()) as HrContactDto;
+    assert.equal(fetchedHr.fullName, 'Marcus Vance');
+
+    const updateHrRes = await fetch(`${baseUrl}/api/hrs/${firstHrId}`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ roleTitle: 'Lead Recruiter' })
+    });
+    assert.equal(updateHrRes.status, 200);
+    const updatedHr = (await updateHrRes.json()) as HrContactDto;
+    assert.equal(updatedHr.roleTitle, 'Lead Recruiter');
+
+    const deleteHrDisabledRes = await fetch(`${baseUrl}/api/hrs/${firstHrId}`, {
+      method: 'DELETE',
+      headers: { Cookie: cookie }
+    });
+    assert.equal(deleteHrDisabledRes.status, 404);
+
+    const archiveHrRes = await fetch(`${baseUrl}/api/hrs/${firstHrId}/archive`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ archived: true })
+    });
+    assert.equal(archiveHrRes.status, 200);
+    const archivedHr = (await archiveHrRes.json()) as HrContactDto;
+    assert.ok(archivedHr.archivedAt);
+
+    const activeHrsAfterArchiveRes = await fetch(`${baseUrl}/api/hrs`, {
+      headers: { Cookie: cookie }
+    });
+    const activeHrsAfterArchive = (await activeHrsAfterArchiveRes.json()) as HrContactDto[];
+    assert.equal(activeHrsAfterArchive.some((h) => h.id === firstHrId), false);
+
+    const archivedHrsRes = await fetch(`${baseUrl}/api/hrs?archived=true`, {
+      headers: { Cookie: cookie }
+    });
+    const archivedHrs = (await archivedHrsRes.json()) as HrContactDto[];
+    assert.equal(archivedHrs.length, 1);
+    assert.equal(archivedHrs[0]?.id, firstHrId);
+
+    const restoreHrRes = await fetch(`${baseUrl}/api/hrs/${firstHrId}/archive`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ archived: false })
+    });
+    assert.equal(restoreHrRes.status, 200);
+    const restoredHr = (await restoreHrRes.json()) as HrContactDto;
+    assert.equal(restoredHr.archivedAt, null);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

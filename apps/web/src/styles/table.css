@@ -1,0 +1,288 @@
+.table-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-block-end: 1px solid var(--border);
+  background: var(--surface-tint);
+}
+
+.table-meta-heading {
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--navy);
+}
+
+.archive-section-head {
+  border-block-start: 1px solid var(--border);
+}
+
+.count-text {
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--slate);
+}
+
+.table-wrapper {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+@media (min-width: 701px) {
+  .table-wrapper {
+    overflow: auto;
+    max-block-size: min(640px, 74dvh);
+  }
+}
+
+.stripe-table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.875rem;
+}
+
+.stripe-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--bg);
+}
+
+.stripe-table thead th {
+  padding: 12px 8px;
+  text-align: start;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  border-block-end: 1px solid var(--border);
+  white-space: nowrap;
+  background: var(--bg);
+}
+
+.stripe-table tbody th,
+.stripe-table tbody td {
+  padding: 13px 8px;
+  text-align: start;
+  border-block-end: 1px solid var(--border);
+  vertical-align: middle;
+  font-weight: 400;
+}
+
+.stripe-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+
+.stripe-table tbody tr:hover,
+.stripe-table tbody tr:hover th {
+  background: var(--surface-tint);
+}
+
+.role-link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  font-weight: 500;
+  color: var(--indigo);
+  text-align: start;
+  cursor: pointer;
+}
+
+.role-link-btn:hover {
+  text-decoration: underline;
+}
+
+.role-sub {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-block-start: 2px;
+}
+
+.company-cell {
+  font-weight: 500;
+  color: var(--navy);
+  white-space: nowrap;
+}
+
+.stripe-link {
+  color: var(--indigo);
+  font-size: 0.84rem;
+  white-space: nowrap;
+}
+
+.slate-link {
+  color: var(--slate);
+  font-size: 0.84rem;
+  display: inline-block;
+  max-inline-size: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.stripe-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--slate);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.tag-remove-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.tag-remove-btn:hover {
+  color: var(--danger);
+}
+
+.status-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  font-size: 0.74rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.status-SAVED { background: var(--surface-tint); color: var(--slate); }
+.status-APPLIED { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
+.status-SCREENING { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+.status-INTERVIEW { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+.status-OFFER { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+.status-REJECTED { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+.status-WITHDRAWN { background: #f1f5f9; color: #475569; }
+
+.tabular-cell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+
+.action-cell-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.empty-cell {
+  text-align: center !important;
+  color: var(--muted);
+  padding: 36px 16px !important;
+}
+
+#jobs-table,
+#archived-jobs-table {
+  --col-2: "Company";
+  --col-3: "Company Website";
+  --col-4: "Job URL";
+  --col-5: "HR Contacts";
+  --col-6: "Resume";
+  --col-7: "Status";
+  --col-8: "Applied";
+  --col-9: "Action";
+}
+
+#companies-table {
+  --col-2: "Industry";
+  --col-3: "Location";
+  --col-4: "Websites";
+  --col-5: "HRs";
+  --col-6: "Apps";
+  --col-7: "Action";
+}
+
+#archived-companies-table {
+  --col-2: "Industry";
+  --col-3: "Location";
+  --col-4: "Websites";
+  --col-5: "HRs";
+  --col-6: "Archived";
+  --col-7: "Action";
+}
+
+#hrs-table {
+  --col-2: "Role";
+  --col-3: "Company";
+  --col-4: "Email";
+  --col-5: "Phone";
+  --col-6: "LinkedIn";
+  --col-7: "Apps";
+  --col-8: "Action";
+}
+
+#archived-hrs-table {
+  --col-2: "Role";
+  --col-3: "Company";
+  --col-4: "Email";
+  --col-5: "Phone";
+  --col-6: "LinkedIn";
+  --col-7: "Archived";
+  --col-8: "Action";
+}
+
+@container (width < 700px) {
+  .stripe-table,
+  .stripe-table thead,
+  .stripe-table tbody,
+  .stripe-table tr,
+  .stripe-table th,
+  .stripe-table td {
+    display: block;
+  }
+
+  .stripe-table thead {
+    display: none;
+  }
+
+  .stripe-table tbody tr {
+    margin: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  .stripe-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: var(--surface-tint);
+    border-block-end: 1px solid var(--border);
+  }
+
+  .stripe-table td:nth-child(2)::before { content: var(--col-2) ": "; font-weight: 600; color: var(--muted); }
+  .stripe-table td:nth-child(3)::before { content: var(--col-3) ": "; font-weight: 600; color: var(--muted); }
+  .stripe-table td:nth-child(4)::before { content: var(--col-4) ": "; font-weight: 600; color: var(--muted); }
+  .stripe-table td:nth-child(5)::before { content: var(--col-5) ": "; font-weight: 600; color: var(--muted); }
+  .stripe-table td:nth-child(6)::before { content: var(--col-6) ": "; font-weight: 600; color: var(--muted); }
+  .stripe-table td:nth-child(7)::before { content: var(--col-7) ": "; font-weight: 600; color: var(--muted); }
+  .stripe-table td:nth-child(8)::before { content: var(--col-8) ": "; font-weight: 600; color: var(--muted); }
+  .stripe-table td:nth-child(9)::before { content: var(--col-9) ": "; font-weight: 600; color: var(--muted); }
+}

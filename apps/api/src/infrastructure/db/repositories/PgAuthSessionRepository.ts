@@ -1,0 +1,115 @@
+import type { Pool } from 'pg';
+import type { AuthSession } from '../../../domain/entities/AuthSession.js';
+import type {
+  AuthSessionRepository,
+  CreateAuthSessionParams
+} from '../../../domain/repositories/AuthSessionRepository.js';
+import { isUuid, requirePool } from '../pool.js';
+
+interface AuthSessionRow {
+  id: string;
+  user_id: string;
+  encrypted_access_token: string;
+  encrypted_refresh_token: string | null;
+  access_token_expires_at: Date;
+  created_at: Date;
+  expires_at: Date;
+}
+
+function mapAuthSessionRow(row: AuthSessionRow): AuthSession {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    encryptedAccessToken: row.encrypted_access_token,
+    encryptedRefreshToken: row.encrypted_refresh_token,
+    accessTokenExpiresAt: row.access_token_expires_at,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at
+  };
+}
+
+export class PgAuthSessionRepository implements AuthSessionRepository {
+  constructor(private readonly pool: Pool | null) {}
+
+  async create(params: CreateAuthSessionParams): Promise<AuthSession> {
+    const db = requirePool(this.pool);
+    const result = await db.query<AuthSessionRow>(
+      `INSERT INTO auth_sessions (
+         user_id,
+         encrypted_access_token,
+         encrypted_refresh_token,
+         access_token_expires_at,
+         expires_at
+       )
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING
+         id,
+         user_id,
+         encrypted_access_token,
+         encrypted_refresh_token,
+         access_token_expires_at,
+         created_at,
+         expires_at`,
+      [
+        params.userId,
+        params.encryptedAccessToken,
+        params.encryptedRefreshToken,
+        params.accessTokenExpiresAt,
+        params.expiresAt
+      ]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      throw new Error('Failed to persist auth session.');
+    }
+    return mapAuthSessionRow(row);
+  }
+
+  async findActiveById(sessionId: string): Promise<AuthSession | null> {
+    if (!isUuid(sessionId)) {
+      return null;
+    }
+    const db = requirePool(this.pool);
+    const result = await db.query<AuthSessionRow>(
+      `SELECT
+         id,
+         user_id,
+         encrypted_access_token,
+         encrypted_refresh_token,
+         access_token_expires_at,
+         created_at,
+         expires_at
+       FROM auth_sessions
+       WHERE id = $1 AND expires_at > NOW()
+       LIMIT 1`,
+      [sessionId]
+    );
+    const row = result.rows[0];
+    return row ? mapAuthSessionRow(row) : null;
+  }
+
+  async updateAccessToken(
+    sessionId: string,
+    encryptedAccessToken: string,
+    accessTokenExpiresAt: Date
+  ): Promise<void> {
+    if (!isUuid(sessionId)) {
+      return;
+    }
+    const db = requirePool(this.pool);
+    await db.query(
+      `UPDATE auth_sessions
+       SET encrypted_access_token = $2, access_token_expires_at = $3
+       WHERE id = $1`,
+      [sessionId, encryptedAccessToken, accessTokenExpiresAt]
+    );
+  }
+
+  async deleteById(sessionId: string): Promise<void> {
+    if (!isUuid(sessionId)) {
+      return;
+    }
+    const db = requirePool(this.pool);
+    await db.query(`DELETE FROM auth_sessions WHERE id = $1`, [sessionId]);
+  }
+}

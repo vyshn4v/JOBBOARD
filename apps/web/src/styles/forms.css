@@ -1,0 +1,202 @@
+.stripe-form-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+  background: var(--bg);
+}
+
+.stripe-fieldset {
+  border: 0;
+  border-block-end: 1px solid var(--border);
+  padding: 0 0 20px;
+  margin: 0 0 20px;
+}
+
+.stripe-fieldset:last-of-type {
+  border-block-end: 0;
+  padding-block-end: 0;
+}
+
+.stripe-fieldset legend {
+  padding: 0;
+  margin-block-end: 14px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--navy);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.span-two {
+  grid-column: 1 / -1;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.field label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--slate);
+}
+
+.field-hint {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.field input,
+.field select,
+.field textarea {
+  font: inherit;
+  font-size: max(1rem, 0.9rem);
+  padding: 8px 11px;
+  min-block-size: 42px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--navy);
+}
+
+.field :is(:user-invalid, .user-invalid-fallback) {
+  border-color: var(--danger);
+  background-color: var(--danger-soft);
+}
+
+.error-msg {
+  display: none;
+  color: var(--danger);
+  font-size: 0.8rem;
+}
+
+.field :is(:user-invalid, .user-invalid-fallback) + .error-msg {
+  display: block;
+}
+
+.mode-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-end: 14px;
+}
+
+.mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--slate);
+  cursor: pointer;
+  background: var(--surface-tint);
+}
+
+.mode-tab:has(input:checked) {
+  border-color: var(--indigo);
+  background: var(--indigo-soft);
+  color: var(--indigo);
+}
+
+.mode-tab input {
+  accent-color: var(--indigo);
+}
+
+.hr-picker-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-block-end: 12px;
+}
+
+.grow-field {
+  flex: 1 1 240px;
+  min-inline-size: 0;
+}
+
+.hr-checklist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.hr-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.hr-option input {
+  margin-block-start: 3px;
+  accent-color: var(--indigo);
+}
+
+.hr-option.is-company-match {
+  border-color: var(--indigo);
+  background: var(--indigo-soft);
+}
+
+.inline-subform {
+  margin-block-start: 14px;
+  padding: 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-tint);
+}
+
+.inline-subform h3 {
+  margin: 0 0 10px;
+  font-size: 0.9rem;
+}
+
+.inline-actions {
+  display: flex;
+  gap: 8px;
+  margin-block-start: 12px;
+}
+
+.upload-status-box {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-tint);
+}
+
+.upload-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.83rem;
+  margin-block-end: 6px;
+}
+
+.upload-status-box progress {
+  inline-size: 100%;
+  accent-color: var(--indigo);
+}
+
+.form-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-block-start: 18px;
+}
+
+@media (max-width: 900px) {
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}

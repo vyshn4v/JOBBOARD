@@ -1,0 +1,17 @@
+{
+  "name": "jobboard-monorepo",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=apps/api run dev",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "build": "npm --workspace=packages/shared run build && npm --workspace=apps/api run build && npm --workspace=apps/web run build",
+    "start": "node --max-old-space-size=64 apps/api/dist/interfaces/http/server.js",
+    "migrate": "npm --workspace=apps/api run migrate",
+    "test": "npm --workspace=apps/api run test",
+    "typecheck": "npm --workspace=packages/shared run typecheck && npm --workspace=apps/api run typecheck && npm --workspace=apps/web run typecheck"
+  }
+}

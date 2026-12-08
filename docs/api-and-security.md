@@ -1,0 +1,29 @@
+# API, Auth & Google Drive Security Guide
+
+## Authentication & Single-Email Gate
+
+- Flow: Google OAuth 2.0 Authorization Code + PKCE (`S256`) + `state` CSRF cookie.
+- Scopes: `openid email profile https://www.googleapis.com/auth/drive` when `GOOGLE_DRIVE_FOLDER_ID` targets a pre-existing Drive folder in `.env` (or `https://www.googleapis.com/auth/drive.file` when creating/managing `JOBBOARD Resumes`), with `access_type=offline` (consent is prompted once on initial scope grant and skipped on repeat logins unless `?consent=1` is passed).
+- Gate check: Verify `email_verified === true` and, when `ALLOWED_GOOGLE_EMAIL` is set, enforce `email.trim().toLowerCase() === ALLOWED_GOOGLE_EMAIL.trim().toLowerCase()` (`vyshnavpcnaravoor@gmail.com`). Reject mismatches with HTTP `403`.
+- Token storage: Encrypt OAuth access and refresh tokens using AES-256-GCM (`SESSION_SECRET`) before writing to `auth_sessions`.
+- Browser cookie: Issue only an HMAC-SHA256 signed session ID (`jobboard_sid`) with `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Secure` in production HTTPS.
+
+## Direct Browser-to-Drive Resume Upload Flow
+
+1. Client posts `{ fileName, mimeType, fileSizeBytes }` to `POST /api/resumes/upload-session`.
+2. Backend validates MIME allowlist (`application/pdf`, `application/msword`, `application/vnd.openxmlformats-officedocument.wordprocessingml.document`) and size limit (`<= 10 MB`).
+3. Backend ensures Drive folder ID (checking `GOOGLE_DRIVE_FOLDER_ID` env, then `users.drive_folder_id`, or creating `JOBBOARD Resumes` via Drive v3 and persisting its ID on `users`).
+4. Backend refreshes OAuth access token if expired, calls `POST https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,webViewLink,mimeType,size` with `Origin` matching the validated origin, and returns `{ uploadUrl, folderId }` (`Location` header) to the browser.
+5. Browser executes `PUT <uploadUrl>` directly to Google Drive without receiving any Bearer token.
+6. Browser sends `POST /api/resumes` with `{ title, driveFileId, fileName, mimeType, fileSizeBytes }` (or `{ title, driveUrl }` for manual Drive link), and backend verifies/retrieves `webViewLink` from Drive v3 before saving in `resumes`.
+
+## API Endpoint Conventions
+
+- `GET /api/health`: DB ping and `process.memoryUsage().rss` telemetry.
+- `GET /api/auth/google`, `GET /api/auth/google/callback`, `GET /api/auth/me`, `POST /api/auth/logout`.
+- `GET /api/drive/folder`, `POST /api/drive/folder`.
+- `GET /api/jobs`, `GET /api/jobs/:id`, `POST /api/jobs`, `PATCH /api/jobs/:id`, `PATCH /api/jobs/:id/status`, `DELETE /api/jobs/:id`.
+- `GET /api/companies`, `GET /api/companies/:id`, `POST /api/companies`, `PATCH /api/companies/:id`.
+- `GET /api/websites`, `POST /api/companies/:id/websites`, `DELETE /api/websites/:id`.
+- `GET /api/hrs`, `POST /api/hrs`, `PATCH /api/hrs/:id`, `DELETE /api/hrs/:id`.
+- `GET /api/resumes`, `POST /api/resumes/upload-session`, `POST /api/resumes`.

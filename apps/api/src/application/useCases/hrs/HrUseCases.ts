@@ -1,0 +1,145 @@
+import type { CreateHrContactInput, HrContactDto, UpdateHrContactInput } from '@jobboard/shared';
+import { DomainError } from '../../../domain/errors/DomainError.js';
+import type { HrRepository } from '../../../domain/repositories/HrRepository.js';
+import {
+  normalizeOptionalText,
+  normalizeOptionalUrl,
+  normalizeRequiredText
+} from '../../validation/inputValidators.js';
+
+const SIMPLE_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function normalizeOptionalEmail(value: unknown): string | null {
+  const email = normalizeOptionalText(value);
+  if (!email) {
+    return null;
+  }
+  if (!SIMPLE_EMAIL_PATTERN.test(email)) {
+    throw new DomainError('VALIDATION', 'email must be a valid email address.');
+  }
+  return email;
+}
+
+export function normalizeCreateHrInput(
+  input: CreateHrContactInput
+): CreateHrContactInput {
+  return {
+    companyId: normalizeOptionalText(input.companyId),
+    fullName: normalizeRequiredText(input.fullName, 'fullName'),
+    email: normalizeOptionalEmail(input.email),
+    phone: normalizeOptionalText(input.phone),
+    linkedinUrl: normalizeOptionalUrl(input.linkedinUrl, 'linkedinUrl'),
+    roleTitle: normalizeOptionalText(input.roleTitle),
+    notes: normalizeOptionalText(input.notes)
+  };
+}
+
+export class ListHrContactsUseCase {
+  constructor(private readonly hrs: HrRepository) {}
+
+  async execute(
+    userId: string,
+    filters?: {
+      companyId?: string | undefined;
+      query?: string | undefined;
+      archived?: string | undefined;
+    }
+  ): Promise<HrContactDto[]> {
+    const normalizedFilters: { companyId?: string; query?: string; archived?: boolean } = {};
+    const archived = normalizeOptionalText(filters?.archived);
+    if (archived) {
+      if (archived !== 'true' && archived !== 'false') {
+        throw new DomainError('VALIDATION', 'archived must be true or false.');
+      }
+      normalizedFilters.archived = archived === 'true';
+    }
+    const companyId = normalizeOptionalText(filters?.companyId);
+    const query = normalizeOptionalText(filters?.query);
+    if (companyId) {
+      normalizedFilters.companyId = companyId;
+    }
+    if (query) {
+      normalizedFilters.query = query;
+    }
+    return this.hrs.listByUser(userId, normalizedFilters);
+  }
+}
+
+export class GetHrContactUseCase {
+  constructor(private readonly hrs: HrRepository) {}
+
+  async execute(userId: string, hrId: string): Promise<HrContactDto> {
+    const hr = await this.hrs.findById(userId, hrId);
+    if (!hr) {
+      throw new DomainError('NOT_FOUND', 'HR contact not found.');
+    }
+    return hr;
+  }
+}
+
+export class CreateHrContactUseCase {
+  constructor(private readonly hrs: HrRepository) {}
+
+  async execute(userId: string, input: CreateHrContactInput): Promise<HrContactDto> {
+    return this.hrs.create(userId, normalizeCreateHrInput(input));
+  }
+}
+
+export class UpdateHrContactUseCase {
+  constructor(private readonly hrs: HrRepository) {}
+
+  async execute(
+    userId: string,
+    hrId: string,
+    input: UpdateHrContactInput
+  ): Promise<HrContactDto> {
+    const sanitized: UpdateHrContactInput = {};
+
+    if (input.companyId !== undefined) {
+      sanitized.companyId = normalizeOptionalText(input.companyId);
+    }
+    if (input.fullName !== undefined) {
+      sanitized.fullName = normalizeRequiredText(input.fullName, 'fullName');
+    }
+    if (input.email !== undefined) {
+      sanitized.email = normalizeOptionalEmail(input.email);
+    }
+    if (input.phone !== undefined) {
+      sanitized.phone = normalizeOptionalText(input.phone);
+    }
+    if (input.linkedinUrl !== undefined) {
+      sanitized.linkedinUrl = normalizeOptionalUrl(input.linkedinUrl, 'linkedinUrl');
+    }
+    if (input.roleTitle !== undefined) {
+      sanitized.roleTitle = normalizeOptionalText(input.roleTitle);
+    }
+    if (input.notes !== undefined) {
+      sanitized.notes = normalizeOptionalText(input.notes);
+    }
+
+    const updated = await this.hrs.update(userId, hrId, sanitized);
+    if (!updated) {
+      throw new DomainError('NOT_FOUND', 'HR contact not found.');
+    }
+    return updated;
+  }
+}
+
+export class SetHrArchiveUseCase {
+  constructor(private readonly hrs: HrRepository) {}
+
+  async execute(
+    userId: string,
+    hrId: string,
+    rawArchived: unknown
+  ): Promise<HrContactDto> {
+    if (typeof rawArchived !== 'boolean') {
+      throw new DomainError('VALIDATION', 'archived must be a boolean.');
+    }
+    const updated = await this.hrs.setArchived(userId, hrId, rawArchived);
+    if (!updated) {
+      throw new DomainError('NOT_FOUND', 'HR contact not found.');
+    }
+    return updated;
+  }
+}
