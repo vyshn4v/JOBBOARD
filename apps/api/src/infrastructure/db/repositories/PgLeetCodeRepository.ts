@@ -9,6 +9,7 @@ import type {
   LeetCodeSearchResponseDto,
   LeetCodeStatus,
   LeetCodeTagDto,
+  LeetCodeTagOptionDto,
   LeetCodeTrack,
   LeetCodeUrgency,
   UpdateLeetCodeQuestionInput
@@ -31,6 +32,12 @@ interface SyncMetaRow {
   latest_frontend_id: string | null;
   last_checked_at: Date | null;
   last_synced_at: Date | null;
+}
+
+interface CatalogTagRow {
+  name: string;
+  slug: string;
+  question_count: number;
 }
 
 interface CatalogSearchRow {
@@ -197,7 +204,14 @@ function getBoardOrderBy(sort: LeetCodeBoardFilters['sort']): string {
       return 'ORDER BY LOWER(title) ASC';
     case 'recent':
     default:
-      return 'ORDER BY (status = \'SOLVED\') ASC, COALESCE(daily_task_date, created_at::date) DESC, updated_at DESC, created_at DESC';
+      return `ORDER BY (status = 'SOLVED') ASC,
+        CASE
+          WHEN status = 'SOLVED' THEN COALESCE(solved_at::date, daily_task_date, created_at::date)
+          ELSE COALESCE(daily_task_date, created_at::date)
+        END DESC,
+        solved_at DESC NULLS LAST,
+        updated_at DESC,
+        created_at DESC`;
   }
 }
 
@@ -348,6 +362,26 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
     );
   }
 
+  async listCatalogTags(): Promise<LeetCodeTagOptionDto[]> {
+    const db = requirePool(this.pool);
+    const result = await db.query<CatalogTagRow>(
+      `SELECT
+         MIN(t->>'name') AS name,
+         t->>'slug' AS slug,
+         COUNT(DISTINCT c.title_slug)::int AS question_count
+       FROM leetcode_catalog_questions c,
+            jsonb_array_elements(c.topic_tags) AS t
+       WHERE COALESCE(t->>'slug', '') <> ''
+       GROUP BY t->>'slug'
+       ORDER BY question_count DESC, name ASC`
+    );
+    return result.rows.map((row) => ({
+      name: row.name,
+      slug: row.slug,
+      questionCount: Number(row.question_count)
+    }));
+  }
+
   async searchCatalog(
     userId: string,
     filters: LeetCodeCatalogSearchFilters
@@ -367,6 +401,7 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
 
     const params: unknown[] = [userId];
     const whereParts: string[] = [];
+    let cteClause = '';
 
     if (filters.query && filters.query.trim().length > 0) {
       const trimmed = filters.query.trim();
@@ -389,10 +424,37 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
       whereParts.push(`c.track = $${params.length}`);
     }
 
-    if (filters.tag) {
-      params.push(filters.tag);
+    if (filters.tag && filters.tag.trim().length > 0) {
+      const trimmedTag = filters.tag.trim().toLowerCase();
+      const normalizedSlug = trimmedTag.replace(/\s+/g, '-');
+      params.push(trimmedTag);
+      const exactLowerIdx = params.length;
+      params.push(normalizedSlug);
+      const exactSlugIdx = params.length;
+      params.push(`%${trimmedTag}%`);
+      const likeTagIdx = params.length;
+
+      cteClause = `WITH exact_tag_match AS (
+        SELECT EXISTS (
+          SELECT 1
+          FROM leetcode_catalog_questions c2,
+               jsonb_array_elements(c2.topic_tags) AS t2
+          WHERE LOWER(t2->>'slug') = $${exactSlugIdx}
+             OR LOWER(t2->>'name') = $${exactLowerIdx}
+        ) AS has_exact
+      ) `;
       whereParts.push(
-        `EXISTS (SELECT 1 FROM jsonb_array_elements(c.topic_tags) AS t WHERE t->>'slug' = $${params.length})`
+        `EXISTS (
+           SELECT 1
+           FROM jsonb_array_elements(c.topic_tags) AS t,
+                exact_tag_match m
+           WHERE CASE
+             WHEN m.has_exact THEN LOWER(t->>'slug') = $${exactSlugIdx} OR LOWER(t->>'name') = $${exactLowerIdx}
+             ELSE t->>'slug' ILIKE $${likeTagIdx}
+               OR t->>'name' ILIKE $${likeTagIdx}
+               OR REPLACE(t->>'slug', '-', ' ') ILIKE $${likeTagIdx}
+           END
+         )`
       );
     }
 
@@ -405,7 +467,7 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
 
     const [result, activeUnsolvedQuestion] = await Promise.all([
       db.query<CatalogSearchRow>(
-        `SELECT
+        `${cteClause}SELECT
            c.frontend_question_id,
            c.title,
            c.title_slug,
@@ -815,11 +877,12 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
     }
     const db = requirePool(this.pool);
 
-    const slugs: Array<string | null> = [];
-    const frontendIds: Array<string | null> = [];
-    const titles: Array<string | null> = [];
-    const difficulties: Array<string | null> = [];
-    const tracks: Array<string | null> = [];
+    const slugs: string[] = [];
+    const frontendIds: string[] = [];
+    const titles: string[] = [];
+    const difficulties: string[] = [];
+    const tracks: string[] = [];
+    const solvedAts: string[] = [];
 
     for (const item of items) {
       slugs.push(item.titleSlug);
@@ -827,6 +890,7 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
       titles.push(item.title);
       difficulties.push(item.difficulty);
       tracks.push(item.track);
+      solvedAts.push(item.solvedAt);
     }
 
     const result = await db.query<{
@@ -840,19 +904,22 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
            u.frontend_question_id,
            u.title,
            u.difficulty,
-           u.track
+           u.track,
+           u.solved_at
          FROM UNNEST(
            $2::text[],
            $3::text[],
            $4::text[],
            $5::text[],
-           $6::text[]
+           $6::text[],
+           $7::timestamptz[]
          ) WITH ORDINALITY AS u(
            title_slug,
            frontend_question_id,
            title,
            difficulty,
            track,
+           solved_at,
            ord
          )
        ),
@@ -863,20 +930,20 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
            i.frontend_question_id AS req_frontend_id,
            COALESCE(cs.title_slug, ci.title_slug, i.title_slug) AS resolved_slug,
            COALESCE(cs.frontend_question_id, ci.frontend_question_id, i.frontend_question_id) AS resolved_frontend_id,
-           COALESCE(cs.title, ci.title, NULLIF(i.title, '')) AS resolved_title,
-           COALESCE(cs.difficulty, ci.difficulty, i.difficulty, 'MEDIUM') AS resolved_difficulty,
-           COALESCE(i.track, cs.track, ci.track, 'JS') AS resolved_track,
+           COALESCE(cs.title, ci.title, i.title) AS resolved_title,
+           COALESCE(cs.difficulty, ci.difficulty, i.difficulty) AS resolved_difficulty,
+           COALESCE(i.track, cs.track, ci.track) AS resolved_track,
            COALESCE(cs.topic_tags, ci.topic_tags, '[]'::jsonb) AS resolved_tags,
            COALESCE(cs.ac_rate, ci.ac_rate) AS resolved_ac_rate,
-           COALESCE(cs.is_paid_only, ci.is_paid_only, FALSE) AS resolved_paid
+           COALESCE(cs.is_paid_only, ci.is_paid_only, FALSE) AS resolved_paid,
+           i.solved_at AS resolved_solved_at
          FROM input_rows i
          LEFT JOIN leetcode_catalog_questions cs
-           ON i.title_slug IS NOT NULL AND LOWER(cs.title_slug) = LOWER(i.title_slug)
+           ON LOWER(cs.title_slug) = LOWER(i.title_slug)
          LEFT JOIN LATERAL (
            SELECT c.*
            FROM leetcode_catalog_questions c
            WHERE cs.title_slug IS NULL
-             AND i.frontend_question_id IS NOT NULL
              AND c.frontend_question_id = i.frontend_question_id
            ORDER BY c.title_slug ASC
            LIMIT 1
@@ -896,10 +963,11 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
            resolved_track,
            resolved_tags,
            resolved_ac_rate,
-           resolved_paid
+           resolved_paid,
+           resolved_solved_at
          FROM matched
          WHERE resolved_slug IS NOT NULL AND resolved_title IS NOT NULL
-         ORDER BY LOWER(resolved_slug), ord ASC
+         ORDER BY LOWER(resolved_slug), resolved_solved_at DESC, ord ASC
        ),
        upserted AS (
          INSERT INTO leetcode_questions (
@@ -926,7 +994,7 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
            d.resolved_ac_rate,
            d.resolved_paid,
            'SOLVED',
-           NOW()
+           d.resolved_solved_at
          FROM deduped d
          ON CONFLICT (user_id, LOWER(title_slug)) DO UPDATE SET
            frontend_question_id = COALESCE(EXCLUDED.frontend_question_id, leetcode_questions.frontend_question_id),
@@ -940,14 +1008,14 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
            ac_rate = COALESCE(EXCLUDED.ac_rate, leetcode_questions.ac_rate),
            is_paid_only = EXCLUDED.is_paid_only,
            status = 'SOLVED',
-           solved_at = COALESCE(leetcode_questions.solved_at, NOW()),
+           solved_at = EXCLUDED.solved_at,
            updated_at = NOW()
          RETURNING id
        )
        SELECT
          (SELECT COUNT(*)::int FROM upserted) AS imported_count,
          COALESCE((SELECT items FROM unmatched), ARRAY[]::text[]) AS unmatched_items`,
-      [userId, slugs, frontendIds, titles, difficulties, tracks]
+      [userId, slugs, frontendIds, titles, difficulties, tracks, solvedAts]
     );
 
     const row = result.rows[0];

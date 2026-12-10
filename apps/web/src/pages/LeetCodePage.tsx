@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react
 import {
   fetchLeetCodeBoard,
   fetchLeetCodeDashboard,
+  fetchLeetCodeTags,
   importSolvedLeetCodeBatch,
   saveLeetCodeQuestion,
   searchLeetCodeCatalog,
@@ -28,6 +29,7 @@ import type {
   LeetCodeQuestionDto,
   LeetCodeSearchResponseDto,
   LeetCodeStatus,
+  LeetCodeTagOptionDto,
   LeetCodeTrack
 } from '../types/index.js';
 
@@ -85,6 +87,8 @@ export function LeetCodePage({ activeTab, onNavigate, onNotify }: LeetCodePagePr
   const [searchResponse, setSearchResponse] = useState<LeetCodeSearchResponseDto | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [tagOptions, setTagOptions] = useState<LeetCodeTagOptionDto[]>([]);
+  const [tagsLoading, setTagsLoading] = useState(false);
   const [searchFilters, setSearchFilters] = useState<LeetCodeSearchFiltersState>({
     query: '',
     track: 'ALL',
@@ -161,6 +165,18 @@ export function LeetCodePage({ activeTab, onNavigate, onNotify }: LeetCodePagePr
     [searchFilters]
   );
 
+  const loadTags = useCallback(async (signal?: AbortSignal) => {
+    setTagsLoading(true);
+    try {
+      const tags = await fetchLeetCodeTags(signal);
+      setTagOptions(tags);
+    } catch {
+      return;
+    } finally {
+      setTagsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (activeTab !== 'dashboard') {
       return;
@@ -178,6 +194,15 @@ export function LeetCodePage({ activeTab, onNavigate, onNotify }: LeetCodePagePr
     void loadBoard(controller.signal);
     return () => controller.abort();
   }, [activeTab, loadBoard]);
+
+  useEffect(() => {
+    if (activeTab !== 'search') {
+      return;
+    }
+    const controller = new AbortController();
+    void loadTags(controller.signal);
+    return () => controller.abort();
+  }, [activeTab, loadTags]);
 
   useEffect(() => {
     if (activeTab !== 'search') {
@@ -212,6 +237,7 @@ export function LeetCodePage({ activeTab, onNavigate, onNotify }: LeetCodePagePr
         }
         await Promise.all([
           loadSearch(),
+          loadTags(),
           activeTab === 'dashboard' ? loadDashboard() : Promise.resolve()
         ]);
       } catch (error) {
@@ -225,7 +251,7 @@ export function LeetCodePage({ activeTab, onNavigate, onNotify }: LeetCodePagePr
         setSyncing(false);
       }
     },
-    [activeTab, loadDashboard, loadSearch, onNotify]
+    [activeTab, loadDashboard, loadSearch, loadTags, onNotify]
   );
 
   useEffect(() => {
@@ -456,6 +482,8 @@ export function LeetCodePage({ activeTab, onNavigate, onNotify }: LeetCodePagePr
         ) : (
           <LeetCodeSearchView
             response={searchResponse}
+            tagOptions={tagOptions}
+            tagsLoading={tagsLoading}
             loading={searchLoading}
             syncing={syncing}
             errorMessage={searchError}

@@ -12,4 +12,11 @@
   --danger: #b91c1c;
   --danger-soft: #fef2f2;
   --radius: 4px;
+  --target-size: 24px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
 }

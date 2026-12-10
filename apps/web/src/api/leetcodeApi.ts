@@ -7,6 +7,7 @@ import type {
   LeetCodeQuestionDto,
   LeetCodeSearchResponseDto,
   LeetCodeStatus,
+  LeetCodeTagOptionDto,
   LeetCodeTrack,
   SaveLeetCodeQuestionInput,
   UpdateLeetCodeQuestionInput
@@ -18,6 +19,13 @@ export type LeetCodeBoardSort = 'recent' | 'solved' | 'difficulty' | 'title';
 export function fetchLeetCodeDashboard(signal?: AbortSignal): Promise<LeetCodeDashboardDto> {
   return apiRequest<LeetCodeDashboardDto>(
     '/api/leetcode/dashboard',
+    signal ? { signal } : {}
+  );
+}
+
+export function fetchLeetCodeTags(signal?: AbortSignal): Promise<LeetCodeTagOptionDto[]> {
+  return apiRequest<LeetCodeTagOptionDto[]>(
+    '/api/leetcode/tags',
     signal ? { signal } : {}
   );
 }

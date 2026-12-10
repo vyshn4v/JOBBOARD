@@ -1,15 +1,20 @@
 .stripe-form-panel {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 24px;
+  padding: 16px;
   background: var(--bg);
 }
 
 .stripe-fieldset {
+  inline-size: 100%;
+  min-inline-size: 0;
   border: 0;
   border-block-end: 1px solid var(--border);
-  padding: 0 0 20px;
-  margin: 0 0 20px;
+  padding: 0 0 18px;
+  margin: 0 0 18px;
 }
 
 .stripe-fieldset:last-of-type {
@@ -19,7 +24,7 @@
 
 .stripe-fieldset legend {
   padding: 0;
-  margin-block-end: 14px;
+  margin-block-end: 12px;
   font-size: 0.95rem;
   font-weight: 600;
   color: var(--navy);
@@ -27,21 +32,28 @@
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  min-inline-size: 0;
+}
+
+.form-grid > * {
+  min-inline-size: 0;
 }
 
 .span-two {
   grid-column: 1 / -1;
+  min-inline-size: 0;
 }
 
 .field {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-inline-size: 0;
 }
 
-.field label {
+.field > label {
   font-size: 0.82rem;
   font-weight: 600;
   color: var(--slate);
@@ -50,11 +62,15 @@
 .field-hint {
   font-size: 0.78rem;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
-.field input,
+.field input:not([type="checkbox"], [type="radio"]),
 .field select,
 .field textarea {
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
   font: inherit;
   font-size: max(1rem, 0.9rem);
   padding: 8px 11px;
@@ -63,6 +79,12 @@
   border-radius: var(--radius);
   background: var(--bg);
   color: var(--navy);
+}
+
+.field select {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .field :is(:user-invalid, .user-invalid-fallback) {
@@ -81,17 +103,20 @@
 }
 
 .mode-tabs {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr;
   gap: 8px;
   margin-block-end: 14px;
 }
 
 .mode-tab {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 8px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: max(40px, var(--target-size));
+  padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   font-size: 0.84rem;
@@ -99,6 +124,11 @@
   color: var(--slate);
   cursor: pointer;
   background: var(--surface-tint);
+}
+
+.mode-tab > span {
+  min-inline-size: 0;
+  overflow-wrap: break-word;
 }
 
 .mode-tab:has(input:checked) {
@@ -111,37 +141,184 @@
   accent-color: var(--indigo);
 }
 
-.hr-picker-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 10px;
-  margin-block-end: 12px;
-}
-
-.grow-field {
-  flex: 1 1 240px;
+.hr-picker-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  align-items: start;
   min-inline-size: 0;
 }
 
-.hr-checklist {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+.hr-create-action {
+  min-inline-size: 0;
+}
+
+.hr-create-action .btn {
+  min-block-size: max(42px, var(--target-size));
+}
+
+.hr-action-spacer {
+  display: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.5;
+  visibility: hidden;
+  user-select: none;
+}
+
+.hr-multiselect {
+  min-inline-size: 0;
+}
+
+.hr-multiselect-control {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.hr-multiselect-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: max(42px, var(--target-size));
+  padding: 8px 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--navy);
+  font: inherit;
+  font-size: max(1rem, 0.9rem);
+  text-align: start;
+  cursor: pointer;
+}
+
+.hr-multiselect-trigger.is-placeholder {
+  color: var(--muted);
+}
+
+.hr-multiselect-trigger:hover {
+  background: var(--surface-tint);
+}
+
+.hr-multiselect-value {
+  min-inline-size: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hr-multiselect-caret {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.hr-multiselect-panel {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: 0 10px 28px rgba(6, 27, 49, 0.14);
+}
+
+.hr-multiselect-panel.is-inline {
+  position: static;
+  box-shadow: none;
+  padding: 0;
+  border: 0;
+}
+
+.hr-multiselect-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hr-multiselect-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hr-multiselect-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hr-multiselect-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-block-size: min(240px, 45dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: 2px;
+}
+
+.hr-multiselect-empty {
+  margin: 0;
+  padding: 12px 8px;
+  font-size: 0.84rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.hr-selected-tags {
+  margin-block-start: 6px;
+  gap: 6px;
+}
+
+.hr-selected-tags .stripe-tag {
+  font-size: 0.73rem;
+  padding: 1px 6px;
 }
 
 .hr-option {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  min-inline-size: 0;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  font-size: 0.86rem;
+  font-weight: 400;
+  color: var(--navy);
   cursor: pointer;
 }
 
-.hr-option input {
-  margin-block-start: 3px;
+.hr-option-body {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.hr-option-name {
+  font-weight: 600;
+  color: var(--navy);
+}
+
+.hr-option input[type="checkbox"] {
+  flex-shrink: 0;
+  inline-size: 16px;
+  block-size: 16px;
+  min-inline-size: 16px;
+  min-block-size: 16px;
+  margin: 3px 0 0;
+  padding: 0;
   accent-color: var(--indigo);
 }
 
@@ -165,6 +342,7 @@
 
 .inline-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-block-start: 12px;
 }
@@ -178,9 +356,16 @@
 
 .upload-meta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 4px 10px;
   font-size: 0.83rem;
   margin-block-end: 6px;
+}
+
+.upload-meta > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .upload-status-box progress {
@@ -190,6 +375,7 @@
 
 .form-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 10px;
   margin-block-start: 18px;
@@ -214,8 +400,8 @@
 
 .location-picker-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: 1fr;
+  gap: 8px;
 }
 
 .location-fieldset.is-compact .location-picker-grid {
@@ -242,14 +428,15 @@
 .combobox-control input {
   inline-size: 100%;
   min-inline-size: 0;
-  padding-inline-end: 54px;
+  padding-inline-end: calc(var(--target-size) * 2 + 8px);
 }
 
 .combobox-action-btn {
   position: absolute;
-  inset-block: 4px;
-  inset-inline-end: 4px;
-  min-inline-size: 24px;
+  inset-block: 2px;
+  inset-inline-end: 2px;
+  min-inline-size: var(--target-size);
+  min-block-size: var(--target-size);
   border: 0;
   border-radius: var(--radius);
   background: transparent;
@@ -264,7 +451,7 @@
 }
 
 .combobox-action-btn:has(+ .combobox-action-btn) {
-  inset-inline-end: 28px;
+  inset-inline-end: calc(var(--target-size) + 4px);
 }
 
 .combobox-action-btn:hover:not(:disabled) {
@@ -328,9 +515,40 @@
   color: var(--muted);
 }
 
-@media (max-width: 900px) {
-  .form-grid,
+@media (min-width: 720px) {
+  .stripe-form-panel {
+    padding: 24px;
+  }
+
+  .stripe-fieldset {
+    padding: 0 0 20px;
+    margin: 0 0 20px;
+  }
+
+  .stripe-fieldset legend {
+    margin-block-end: 14px;
+  }
+
+  .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .mode-tabs {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  }
+
+  .hr-picker-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 240px);
+    gap: 14px;
+  }
+
+  .hr-action-spacer {
+    display: block;
+  }
+
   .location-picker-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
   }
 }

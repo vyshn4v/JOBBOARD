@@ -69,6 +69,20 @@ export function formatSyncDateTime(iso: string | null): string {
   });
 }
 
+export function formatSolvedDate(solvedAt: string | null, fallbackDate: string): string {
+  if (!solvedAt) {
+    return fallbackDate;
+  }
+  const date = new Date(solvedAt);
+  if (Number.isNaN(date.getTime())) {
+    return fallbackDate;
+  }
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function DifficultyBadge({ difficulty }: { difficulty: LeetCodeDifficulty }) {
   return (
     <span className={`lc-badge lc-diff-${difficulty}`}>
@@ -91,19 +105,28 @@ export function LeetCodeStatusBadge({ status }: { status: LeetCodeStatus }) {
 
 export function UrgencyDateBadge({
   urgency,
-  assignedDate
+  assignedDate,
+  solvedAt
 }: {
   urgency: LeetCodeUrgency;
   assignedDate: string;
+  solvedAt?: string | null | undefined;
 }) {
+  const displayDate =
+    urgency === 'SOLVED' ? formatSolvedDate(solvedAt ?? null, assignedDate) : assignedDate;
+  const titleText =
+    urgency === 'SOLVED' && solvedAt
+      ? `Completed: ${formatSyncDateTime(solvedAt)}`
+      : undefined;
+
   return (
-    <div className="lc-date-cell">
+    <div className="lc-date-cell" {...(titleText ? { title: titleText } : {})}>
       {urgency !== 'SOLVED' ? (
         <span className={`lc-badge lc-urgency-${urgency}`}>
           {formatUrgencyLabel(urgency)}
         </span>
       ) : null}
-      <span className="lc-date-text">{assignedDate}</span>
+      <span className="lc-date-text">{displayDate}</span>
     </div>
   );
 }

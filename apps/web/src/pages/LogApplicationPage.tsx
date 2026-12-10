@@ -6,6 +6,7 @@ import {
   inferResumeMimeType,
   uploadFileDirectlyToDrive
 } from '../api/resumesApi.js';
+import { HrMultiSelect } from '../components/common/HrMultiSelect.js';
 import { LocationPicker } from '../components/common/LocationPicker.js';
 import {
   ALLOWED_RESUME_MIME_TYPES,
@@ -72,7 +73,6 @@ export function LogApplicationPage({
   const [newCompanyLocation, setNewCompanyLocation] = useState('');
   const [newCompanyWebsiteUrl, setNewCompanyWebsiteUrl] = useState('');
 
-  const [hrSearch, setHrSearch] = useState('');
   const [selectedHrIds, setSelectedHrIds] = useState<Set<string>>(new Set());
   const [pendingNewHrs, setPendingNewHrs] = useState<PendingNewHr[]>([]);
   const [showInlineHrForm, setShowInlineHrForm] = useState(false);
@@ -114,6 +114,11 @@ export function LogApplicationPage({
     }
   }, [resumes, selectedResumeId]);
 
+  const selectedResume = useMemo(
+    () => resumes.find((resume) => resume.id === selectedResumeId) ?? null,
+    [resumes, selectedResumeId]
+  );
+
   const selectedCompany = useMemo(
     () => companies.find((company) => company.id === existingCompanyId) ?? null,
     [companies, existingCompanyId]
@@ -129,34 +134,6 @@ export function LogApplicationPage({
       );
     }
   }, [companyMode, selectedCompany]);
-
-  const sortedFilteredHrs = useMemo(() => {
-    const q = hrSearch.trim().toLowerCase();
-    const activeCompanyId = companyMode === 'existing' ? existingCompanyId : '';
-    return [...hrs]
-      .filter((hr) => {
-        if (!q) {
-          return true;
-        }
-        return [
-          hr.fullName,
-          hr.roleTitle ?? '',
-          hr.email ?? '',
-          hr.companyName ?? ''
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(q);
-      })
-      .sort((a, b) => {
-        const aMatch = activeCompanyId && a.companyId === activeCompanyId ? 0 : 1;
-        const bMatch = activeCompanyId && b.companyId === activeCompanyId ? 0 : 1;
-        if (aMatch !== bMatch) {
-          return aMatch - bMatch;
-        }
-        return a.fullName.localeCompare(b.fullName);
-      });
-  }, [hrs, hrSearch, companyMode, existingCompanyId]);
 
   const handleStageInlineHr = () => {
     const cleanName = inlineHrName.trim();
@@ -666,31 +643,32 @@ export function LogApplicationPage({
 
         <fieldset className="stripe-fieldset">
           <legend>3. HR contacts (select available &amp; add new)</legend>
-          <div className="hr-picker-bar">
-            <div className="field grow-field">
-              <label htmlFor="hr-picker-search">Filter available HRs</label>
-              <input
-                id="hr-picker-search"
-                type="search"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder="Search HR name, email, or company"
-                value={hrSearch}
-                onChange={(e) => setHrSearch(e.target.value)}
-              />
+          <div className="hr-picker-grid">
+            <HrMultiSelect
+              id="job-hr-select"
+              label="Saved HR Contacts"
+              hrs={hrs}
+              selectedIds={selectedHrIds}
+              prioritizeCompanyId={companyMode === 'existing' ? existingCompanyId : ''}
+              onChange={setSelectedHrIds}
+            />
+            <div className="field hr-create-action">
+              <span className="hr-action-spacer" aria-hidden="true">
+                Create new HR
+              </span>
+              <button
+                type="button"
+                className="btn btn-outline btn-block"
+                aria-expanded={showInlineHrForm}
+                onClick={() => setShowInlineHrForm((prev) => !prev)}
+              >
+                {showInlineHrForm ? 'Close HR form' : '+ Create new HR'}
+              </button>
             </div>
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => setShowInlineHrForm((prev) => !prev)}
-            >
-              {showInlineHrForm ? 'Close HR form' : '+ Create new HR'}
-            </button>
           </div>
 
           {pendingNewHrs.length > 0 ? (
-            <div className="tag-list" style={{ marginBlockEnd: '12px' }}>
+            <div className="tag-list" style={{ marginBlockStart: '10px' }}>
               {pendingNewHrs.map((hr) => (
                 <span key={hr.tempId} className="stripe-tag">
                   New HR: {hr.fullName}
@@ -711,49 +689,6 @@ export function LogApplicationPage({
               ))}
             </div>
           ) : null}
-
-          <div className="hr-checklist">
-            {sortedFilteredHrs.length === 0 ? (
-              <p className="detail-sub">
-                No saved HR contacts match the filter. Click &ldquo;+ Create new HR&rdquo; to
-                add one.
-              </p>
-            ) : (
-              sortedFilteredHrs.map((hr) => {
-                const isCompanyMatch =
-                  companyMode === 'existing' && hr.companyId === existingCompanyId;
-                return (
-                  <label
-                    key={hr.id}
-                    className={`hr-option ${isCompanyMatch ? 'is-company-match' : ''}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedHrIds.has(hr.id)}
-                      onChange={(e) => {
-                        setSelectedHrIds((prev) => {
-                          const next = new Set(prev);
-                          if (e.target.checked) {
-                            next.add(hr.id);
-                          } else {
-                            next.delete(hr.id);
-                          }
-                          return next;
-                        });
-                      }}
-                    />
-                    <div>
-                      <strong>{hr.fullName}</strong>
-                      <span className="role-sub">
-                        {hr.companyName ? `${hr.companyName} • ` : ''}
-                        {hr.roleTitle || hr.email || 'HR Contact'}
-                      </span>
-                    </div>
-                  </label>
-                );
-              })
-            )}
-          </div>
 
           {showInlineHrForm ? (
             <div className="inline-subform">
@@ -878,6 +813,11 @@ export function LogApplicationPage({
                 <select
                   id="existing-resume-select"
                   name="resumeId"
+                  title={
+                    selectedResume
+                      ? `${selectedResume.title} (v${selectedResume.version} • ${selectedResume.fileName})`
+                      : 'None attached'
+                  }
                   value={selectedResumeId}
                   onChange={(e) => setSelectedResumeId(e.target.value)}
                 >
@@ -888,6 +828,12 @@ export function LogApplicationPage({
                     </option>
                   ))}
                 </select>
+                {selectedResume ? (
+                  <span className="field-hint">
+                    Selected: {selectedResume.title} (v{selectedResume.version} •{' '}
+                    {selectedResume.fileName})
+                  </span>
+                ) : null}
               </div>
             </div>
           ) : null}

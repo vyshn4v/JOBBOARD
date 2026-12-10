@@ -9,6 +9,7 @@ import type {
   GetLeetCodeDashboardUseCase,
   ImportSolvedLeetCodeQuestionsUseCase,
   ListLeetCodeBoardUseCase,
+  ListLeetCodeTagsUseCase,
   SaveLeetCodeQuestionUseCase,
   SearchLeetCodeCatalogUseCase,
   SyncLeetCodeCatalogUseCase,
@@ -20,6 +21,7 @@ import type { RouteHandler } from '../router.js';
 
 export interface LeetCodeControllerDependencies {
   getDashboard: GetLeetCodeDashboardUseCase;
+  listTags: ListLeetCodeTagsUseCase;
   searchCatalog: SearchLeetCodeCatalogUseCase;
   syncCatalog: SyncLeetCodeCatalogUseCase;
   listBoard: ListLeetCodeBoardUseCase;
@@ -31,6 +33,7 @@ export interface LeetCodeControllerDependencies {
 
 export interface LeetCodeController {
   getDashboard: RouteHandler;
+  listTags: RouteHandler;
   searchCatalog: RouteHandler;
   syncCatalog: RouteHandler;
   listBoard: RouteHandler;
@@ -40,6 +43,8 @@ export interface LeetCodeController {
   importSolved: RouteHandler;
 }
 
+const MAX_IMPORT_BODY_BYTES = 256 * 1024;
+
 export function createLeetCodeController(
   deps: LeetCodeControllerDependencies
 ): LeetCodeController {
@@ -48,6 +53,12 @@ export function createLeetCodeController(
       const auth = requireAuthContext(ctx);
       const dashboard = await deps.getDashboard.execute(auth.userId);
       sendJson(ctx.res, 200, dashboard);
+    },
+
+    async listTags(ctx) {
+      requireAuthContext(ctx);
+      const tags = await deps.listTags.execute();
+      sendJson(ctx.res, 200, tags);
     },
 
     async searchCatalog(ctx) {
@@ -113,7 +124,10 @@ export function createLeetCodeController(
 
     async importSolved(ctx) {
       const auth = requireAuthContext(ctx);
-      const body = await readJsonBody<ImportSolvedLeetCodeQuestionsInput>(ctx.req);
+      const body = await readJsonBody<ImportSolvedLeetCodeQuestionsInput>(
+        ctx.req,
+        MAX_IMPORT_BODY_BYTES
+      );
       const result = await deps.importSolved.execute(auth.userId, body);
       sendJson(ctx.res, 200, result);
     }

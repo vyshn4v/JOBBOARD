@@ -36,6 +36,7 @@ import {
   GetLeetCodeDashboardUseCase,
   ImportSolvedLeetCodeQuestionsUseCase,
   ListLeetCodeBoardUseCase,
+  ListLeetCodeTagsUseCase,
   SaveLeetCodeQuestionUseCase,
   SearchLeetCodeCatalogUseCase,
   SyncLeetCodeCatalogUseCase,
@@ -258,6 +259,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
 
   const leetcodeController = createLeetCodeController({
     getDashboard: new GetLeetCodeDashboardUseCase(leetcodeRepo),
+    listTags: new ListLeetCodeTagsUseCase(leetcodeRepo),
     searchCatalog: new SearchLeetCodeCatalogUseCase(leetcodeRepo),
     syncCatalog: new SyncLeetCodeCatalogUseCase(leetcodeRepo, leetcodeCatalog),
     listBoard: new ListLeetCodeBoardUseCase(leetcodeRepo),
@@ -328,6 +330,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   );
 
   router.register('GET', '/api/leetcode/dashboard', requireAuth(leetcodeController.getDashboard));
+  router.register('GET', '/api/leetcode/tags', requireAuth(leetcodeController.listTags));
   router.register('GET', '/api/leetcode/search', requireAuth(leetcodeController.searchCatalog));
   router.register('POST', '/api/leetcode/sync', requireAuth(leetcodeController.syncCatalog));
   router.register('GET', '/api/leetcode/questions', requireAuth(leetcodeController.listBoard));

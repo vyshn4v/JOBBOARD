@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  LeetCodeImportSchemaError,
   classifyLeetCodeUrgency,
   parseSolvedLeetCodeJson,
   type ImportSolvedLeetCodeQuestionsResultDto,
@@ -8,6 +9,7 @@ import {
   type LeetCodeDashboardDto,
   type LeetCodeQuestionDto,
   type LeetCodeSearchResponseDto,
+  type LeetCodeTagOptionDto,
   type UpdateLeetCodeQuestionInput
 } from '@jobboard/shared';
 import {
@@ -73,7 +75,34 @@ function createInMemoryLeetCodeRepo() {
       lastCheckedAt = now;
       lastSyncedAt = now;
     },
+    listCatalogTags: async (): Promise<LeetCodeTagOptionDto[]> => {
+      const counts = new Map<string, LeetCodeTagOptionDto>();
+      for (const entry of catalog.values()) {
+        for (const tag of entry.topicTags) {
+          const existing = counts.get(tag.slug);
+          if (existing) {
+            existing.questionCount += 1;
+          } else {
+            counts.set(tag.slug, { name: tag.name, slug: tag.slug, questionCount: 1 });
+          }
+        }
+      }
+      return Array.from(counts.values()).sort(
+        (a, b) => b.questionCount - a.questionCount || a.name.localeCompare(b.name)
+      );
+    },
     searchCatalog: async (_userId, filters: LeetCodeCatalogSearchFilters): Promise<LeetCodeSearchResponseDto> => {
+      const trimmedTag = filters.tag?.trim().toLowerCase() ?? '';
+      const normalizedTagSlug = trimmedTag.replace(/\s+/g, '-');
+      const hasExactTag =
+        trimmedTag.length > 0 &&
+        Array.from(catalog.values()).some((entry) =>
+          entry.topicTags.some(
+            (t) =>
+              t.slug.toLowerCase() === normalizedTagSlug || t.name.toLowerCase() === trimmedTag
+          )
+        );
+
       const all = Array.from(catalog.values()).filter((entry) => {
         if (filters.difficulty && entry.difficulty !== filters.difficulty) {
           return false;
@@ -81,8 +110,17 @@ function createInMemoryLeetCodeRepo() {
         if (filters.track && entry.track !== filters.track) {
           return false;
         }
-        if (filters.tag && !entry.topicTags.some((t) => t.slug === filters.tag)) {
-          return false;
+        if (trimmedTag) {
+          const matchesTag = entry.topicTags.some((t) =>
+            hasExactTag
+              ? t.slug.toLowerCase() === normalizedTagSlug || t.name.toLowerCase() === trimmedTag
+              : t.slug.toLowerCase().includes(trimmedTag) ||
+                t.name.toLowerCase().includes(trimmedTag) ||
+                t.slug.toLowerCase().replace(/-/g, ' ').includes(trimmedTag)
+          );
+          if (!matchesTag) {
+            return false;
+          }
         }
         if (filters.query) {
           const q = filters.query.toLowerCase();
@@ -245,18 +283,12 @@ function createInMemoryLeetCodeRepo() {
       let importedCount = 0;
       for (const item of items) {
         const catalogEntry =
-          (item.titleSlug ? catalog.get(item.titleSlug.toLowerCase()) : undefined) ??
-          (item.frontendQuestionId
-            ? Array.from(catalog.values()).find(
-                (entry) => entry.frontendQuestionId === item.frontendQuestionId
-              )
-            : undefined);
+          catalog.get(item.titleSlug.toLowerCase()) ??
+          Array.from(catalog.values()).find(
+            (entry) => entry.frontendQuestionId === item.frontendQuestionId
+          );
         const resolvedSlug = catalogEntry?.titleSlug ?? item.titleSlug;
         const resolvedTitle = catalogEntry?.title ?? item.title;
-        if (!resolvedSlug || !resolvedTitle) {
-          unmatchedItems.push(item.titleSlug ?? item.frontendQuestionId ?? 'unknown');
-          continue;
-        }
         const existing = Array.from(board.values()).find(
           (q) => q.titleSlug.toLowerCase() === resolvedSlug.toLowerCase()
         );
@@ -266,10 +298,10 @@ function createInMemoryLeetCodeRepo() {
         const dto: LeetCodeQuestionDto = {
           id: existing?.id ?? `lc-${board.size + 1}`,
           frontendQuestionId:
-            catalogEntry?.frontendQuestionId ?? item.frontendQuestionId ?? existing?.frontendQuestionId ?? null,
+            catalogEntry?.frontendQuestionId ?? item.frontendQuestionId,
           title: resolvedTitle,
           titleSlug: resolvedSlug,
-          difficulty: catalogEntry?.difficulty ?? item.difficulty ?? 'MEDIUM',
+          difficulty: catalogEntry?.difficulty ?? item.difficulty,
           track: item.track ?? catalogEntry?.track ?? 'JS',
           topicTags: catalogEntry?.topicTags ?? [],
           acRate: catalogEntry?.acRate ?? null,
@@ -280,7 +312,7 @@ function createInMemoryLeetCodeRepo() {
           assignedDate,
           delayDays: 0,
           urgency: 'SOLVED',
-          solvedAt: existing?.solvedAt ?? new Date().toISOString(),
+          solvedAt: item.solvedAt,
           notes: existing?.notes ?? null,
           createdAt,
           updatedAt: new Date().toISOString()
@@ -471,14 +503,18 @@ test('SyncLeetCodeCatalogUseCase continues syncing across batches even when remo
 
 test('LeetCode HTTP endpoints enforce auth, sync catalog, add daily tasks, and update dashboard donuts', async () => {
   const { repo } = createInMemoryLeetCodeRepo();
-  const remoteEntries: LeetCodeCatalogEntry[] = [
+    const remoteEntries: LeetCodeCatalogEntry[] = [
     {
       frontendQuestionId: '1',
       title: 'Two Sum',
       titleSlug: 'two-sum',
       difficulty: 'EASY',
       track: 'JS',
-      topicTags: [{ name: 'Array', slug: 'array' }],
+      topicTags: [
+        { name: 'Array', slug: 'array' },
+        { name: 'Hash Table', slug: 'hash-table' },
+        { name: 'Dynamic Programming', slug: 'dynamic-programming' }
+      ],
       acRate: 53.5,
       isPaidOnly: false
     },
@@ -490,6 +526,26 @@ test('LeetCode HTTP endpoints enforce auth, sync catalog, add daily tasks, and u
       track: 'SQL',
       topicTags: [{ name: 'Database', slug: 'database' }],
       acRate: 41.8,
+      isPaidOnly: false
+    },
+    {
+      frontendQuestionId: '104',
+      title: 'Maximum Depth of Binary Tree',
+      titleSlug: 'maximum-depth-of-binary-tree',
+      difficulty: 'EASY',
+      track: 'JS',
+      topicTags: [{ name: 'Binary Tree', slug: 'binary-tree' }],
+      acRate: 75.0,
+      isPaidOnly: false
+    },
+    {
+      frontendQuestionId: '94',
+      title: 'Binary Tree Inorder Traversal',
+      titleSlug: 'binary-tree-inorder-traversal',
+      difficulty: 'EASY',
+      track: 'JS',
+      topicTags: [{ name: 'Tree', slug: 'tree' }],
+      acRate: 76.0,
       isPaidOnly: false
     }
   ];
@@ -547,9 +603,9 @@ test('LeetCode HTTP endpoints enforce auth, sync catalog, add daily tasks, and u
     authSessions,
     leetcode: repo,
     leetcodeCatalog: {
-      probeCatalog: async () => ({ totalNum: 2, latestFrontendId: '176' }),
+      probeCatalog: async () => ({ totalNum: 4, latestFrontendId: '176' }),
       fetchCatalogBatch: async (skip, limit) => ({
-        totalNum: 2,
+        totalNum: 4,
         items: remoteEntries.slice(skip, skip + limit)
       })
     }
@@ -570,6 +626,37 @@ test('LeetCode HTTP endpoints enforce auth, sync catalog, add daily tasks, and u
       headers: { Cookie: cookie }
     });
     assert.equal(syncRes.status, 200);
+
+    const tagsRes = await fetch(`${baseUrl}/api/leetcode/tags`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(tagsRes.status, 200);
+    const tagsList = (await tagsRes.json()) as LeetCodeTagOptionDto[];
+    assert.ok(tagsList.some((tag) => tag.slug === 'hash-table' && tag.name === 'Hash Table'));
+
+    const partialTagRes = await fetch(
+      `${baseUrl}/api/leetcode/search?tag=${encodeURIComponent('dynamic program')}`,
+      { headers: { Cookie: cookie } }
+    );
+    assert.equal(partialTagRes.status, 200);
+    const partialTagData = (await partialTagRes.json()) as LeetCodeSearchResponseDto;
+    assert.equal(partialTagData.items.length, 1);
+    assert.equal(partialTagData.items[0]?.titleSlug, 'two-sum');
+
+    const spacedTagRes = await fetch(
+      `${baseUrl}/api/leetcode/search?tag=${encodeURIComponent('hash table')}`,
+      { headers: { Cookie: cookie } }
+    );
+    const spacedTagData = (await spacedTagRes.json()) as LeetCodeSearchResponseDto;
+    assert.equal(spacedTagData.items.length, 1);
+    assert.equal(spacedTagData.items[0]?.titleSlug, 'two-sum');
+
+    const exactTreeRes = await fetch(`${baseUrl}/api/leetcode/search?tag=tree`, {
+      headers: { Cookie: cookie }
+    });
+    const exactTreeData = (await exactTreeRes.json()) as LeetCodeSearchResponseDto;
+    assert.equal(exactTreeData.items.length, 1);
+    assert.equal(exactTreeData.items[0]?.titleSlug, 'binary-tree-inorder-traversal');
 
     const searchRes = await fetch(`${baseUrl}/api/leetcode/search?q=salary&track=SQL`, {
       headers: { Cookie: cookie }
@@ -635,16 +722,75 @@ test('LeetCode HTTP endpoints enforce auth, sync catalog, add daily tasks, and u
     });
     assert.equal(deleteRes.status, 200);
 
+    const invalidImportRes = await fetch(`${baseUrl}/api/leetcode/questions/import`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: [{ titleSlug: 'two-sum' }]
+      })
+    });
+    assert.equal(invalidImportRes.status, 400);
+
     const importRes = await fetch(`${baseUrl}/api/leetcode/questions/import`, {
       method: 'POST',
       headers: { Cookie: cookie, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        items: [{ titleSlug: 'two-sum' }, { frontendQuestionId: '176' }]
+        items: [
+          {
+            titleSlug: 'two-sum',
+            frontendQuestionId: '1',
+            title: 'Two Sum',
+            difficulty: 'EASY',
+            track: 'JS',
+            solvedAt: '2026-12-01T10:00:00+00:00'
+          },
+          {
+            titleSlug: 'second-highest-salary',
+            frontendQuestionId: '176',
+            title: 'Second Highest Salary',
+            difficulty: 'MEDIUM',
+            track: 'SQL',
+            solvedAt: '2026-12-03T12:30:00+00:00'
+          }
+        ]
       })
     });
     assert.equal(importRes.status, 200);
     const importResult = (await importRes.json()) as ImportSolvedLeetCodeQuestionsResultDto;
     assert.equal(importResult.importedCount, 2);
+
+    const boardRes = await fetch(`${baseUrl}/api/leetcode/questions`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(boardRes.status, 200);
+    const boardItems = (await boardRes.json()) as LeetCodeQuestionDto[];
+    const importedTwoSum = boardItems.find((q) => q.titleSlug === 'two-sum');
+    assert.equal(importedTwoSum?.solvedAt, '2026-12-01T10:00:00.000Z');
+
+    const backfillImportRes = await fetch(`${baseUrl}/api/leetcode/questions/import`, {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: [
+          {
+            titleSlug: 'two-sum',
+            frontendQuestionId: '1',
+            title: 'Two Sum',
+            difficulty: 'EASY',
+            track: 'JS',
+            solvedAt: '2025-11-15T08:00:00+00:00'
+          }
+        ]
+      })
+    });
+    assert.equal(backfillImportRes.status, 200);
+    const boardAfterBackfill = (await (
+      await fetch(`${baseUrl}/api/leetcode/questions`, { headers: { Cookie: cookie } })
+    ).json()) as LeetCodeQuestionDto[];
+    assert.equal(
+      boardAfterBackfill.find((q) => q.titleSlug === 'two-sum')?.solvedAt,
+      '2025-11-15T08:00:00.000Z'
+    );
 
     const postImportDashRes = await fetch(`${baseUrl}/api/leetcode/dashboard`, {
       headers: { Cookie: cookie }
@@ -657,53 +803,156 @@ test('LeetCode HTTP endpoints enforce auth, sync catalog, add daily tasks, and u
   }
 });
 
-test('parseSolvedLeetCodeJson and ImportSolvedLeetCodeQuestionsUseCase deduplicate and cap batch size', async () => {
-  const fromProblemsAll = parseSolvedLeetCodeJson(
+test('parseSolvedLeetCodeJson enforces strict schema, extracts lastSubmittedAt, and rejects wrong arrays', async () => {
+  const parsed = parseSolvedLeetCodeJson(
     JSON.stringify({
-      stat_status_pairs: [
-        {
-          stat: {
-            question__title_slug: 'two-sum',
-            question__title: 'Two Sum',
-            frontend_question_id: 1
-          },
-          status: 'ac',
-          difficulty: { level: 1 }
-        },
-        {
-          stat: {
-            question__title_slug: 'unsolved-q',
-            frontend_question_id: 2
-          },
-          status: 'notac',
-          difficulty: { level: 2 }
-        },
-        {
-          stat: {
-            question__title_slug: 'two-sum',
-            frontend_question_id: 1
-          },
-          status: 'ac'
+      data: {
+        userProgressQuestionList: {
+          totalNum: 3,
+          questions: [
+            {
+              translatedTitle: null,
+              frontendId: '25',
+              title: 'Reverse Nodes in k-Group',
+              titleSlug: 'reverse-nodes-in-k-group',
+              difficulty: 'HARD',
+              lastSubmittedAt: '2026-12-08T06:51:43+00:00',
+              numSubmitted: 1,
+              questionStatus: 'SOLVED',
+              lastResult: 'AC',
+              topicTags: [
+                { name: 'Linked List', nameTranslated: '', slug: 'linked-list' },
+                { name: 'Recursion', nameTranslated: '', slug: 'recursion' }
+              ]
+            },
+            {
+              translatedTitle: null,
+              frontendId: '175',
+              title: 'Combine Two Tables',
+              titleSlug: 'combine-two-tables',
+              difficulty: 'EASY',
+              lastSubmittedAt: '2025-07-10T12:00:00+00:00',
+              numSubmitted: 2,
+              questionStatus: 'SOLVED',
+              lastResult: 'AC',
+              topicTags: [{ name: 'Database', nameTranslated: '', slug: 'database' }]
+            },
+            {
+              translatedTitle: null,
+              frontendId: '2',
+              title: 'Add Two Numbers',
+              titleSlug: 'add-two-numbers',
+              difficulty: 'MEDIUM',
+              lastSubmittedAt: null,
+              numSubmitted: 0,
+              questionStatus: 'TO_DO',
+              lastResult: null,
+              topicTags: [{ name: 'Linked List', nameTranslated: '', slug: 'linked-list' }]
+            },
+            {
+              translatedTitle: null,
+              frontendId: '25',
+              title: 'Reverse Nodes in k-Group',
+              titleSlug: 'reverse-nodes-in-k-group',
+              difficulty: 'HARD',
+              lastSubmittedAt: '2026-12-09T09:00:00+00:00',
+              numSubmitted: 2,
+              questionStatus: 'SOLVED',
+              lastResult: 'AC',
+              topicTags: [{ name: 'Linked List', nameTranslated: '', slug: 'linked-list' }]
+            }
+          ]
         }
-      ]
+      }
     })
   );
-  assert.equal(fromProblemsAll.length, 1);
-  assert.equal(fromProblemsAll[0]?.titleSlug, 'two-sum');
-  assert.equal(fromProblemsAll[0]?.difficulty, 'EASY');
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0]?.titleSlug, 'reverse-nodes-in-k-group');
+  assert.equal(parsed[0]?.frontendQuestionId, '25');
+  assert.equal(parsed[0]?.track, 'JS');
+  assert.equal(parsed[0]?.solvedAt, '2026-12-09T09:00:00.000Z');
+  assert.equal(parsed[1]?.titleSlug, 'combine-two-tables');
+  assert.equal(parsed[1]?.track, 'SQL');
+  assert.equal(parsed[1]?.solvedAt, '2025-07-10T12:00:00.000Z');
 
-  const fromUrls = parseSolvedLeetCodeJson(
-    'https://leetcode.com/problems/combine-two-tables/\n176\ncombine-two-tables'
+  assert.throws(
+    () => parseSolvedLeetCodeJson(JSON.stringify([{ id: 1, company: 'Wrong Payload' }])),
+    LeetCodeImportSchemaError
   );
-  assert.equal(fromUrls.length, 2);
+  assert.throws(
+    () => parseSolvedLeetCodeJson(JSON.stringify(['two-sum', 'combine-two-tables'])),
+    LeetCodeImportSchemaError
+  );
+  assert.throws(
+    () =>
+      parseSolvedLeetCodeJson(
+        JSON.stringify([
+          {
+            translatedTitle: null,
+            frontendId: '25',
+            title: 'Reverse Nodes in k-Group',
+            titleSlug: 'reverse-nodes-in-k-group',
+            difficulty: 'HARD',
+            lastSubmittedAt: 'not-a-date',
+            numSubmitted: 1,
+            questionStatus: 'SOLVED',
+            lastResult: 'AC',
+            topicTags: []
+          }
+        ])
+      ),
+    LeetCodeImportSchemaError
+  );
+  assert.throws(
+    () =>
+      parseSolvedLeetCodeJson(
+        JSON.stringify([
+          {
+            translatedTitle: null,
+            frontendId: '25',
+            title: 'Reverse Nodes in k-Group',
+            titleSlug: 'reverse-nodes-in-k-group',
+            difficulty: 'HARD',
+            lastSubmittedAt: '2026-12-08T06:51:43+00:00',
+            numSubmitted: 1,
+            questionStatus: 'SOLVED',
+            lastResult: 'AC',
+            topicTags: [],
+            unexpectedField: true
+          }
+        ])
+      ),
+    LeetCodeImportSchemaError
+  );
 
   const { repo } = createInMemoryLeetCodeRepo();
   const useCase = new ImportSolvedLeetCodeQuestionsUseCase(repo);
   const oversized = Array.from({ length: 251 }, (_, i) => ({
-    titleSlug: `q-${i + 1}`
+    titleSlug: `q-${i + 1}`,
+    frontendQuestionId: String(i + 1),
+    title: `Question ${i + 1}`,
+    difficulty: 'EASY' as const,
+    track: 'JS' as const,
+    solvedAt: '2026-12-08T06:51:43+00:00'
   }));
   await assert.rejects(
     () => useCase.execute('00000000-0000-4000-8000-000000000001', { items: oversized }),
+    (error: unknown) => error instanceof DomainError && error.code === 'VALIDATION'
+  );
+  await assert.rejects(
+    () =>
+      useCase.execute('00000000-0000-4000-8000-000000000001', {
+        items: [
+          {
+            titleSlug: 'two-sum',
+            frontendQuestionId: '1',
+            title: 'Two Sum',
+            difficulty: 'EASY',
+            track: 'JS',
+            solvedAt: 'invalid-date'
+          }
+        ]
+      }),
     (error: unknown) => error instanceof DomainError && error.code === 'VALIDATION'
   );
 

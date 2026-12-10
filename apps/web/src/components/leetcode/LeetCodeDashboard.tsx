@@ -158,6 +158,7 @@ export function LeetCodeDashboard({
                     <UrgencyDateBadge
                       urgency={question.urgency}
                       assignedDate={question.assignedDate}
+                      solvedAt={question.solvedAt}
                     />
                   </td>
                   <td>

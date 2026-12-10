@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, type MouseEvent } from 'react';
 import type { AppRoute, AuthUserDto, DriveFolderStatus } from '../../types/index.js';
 
 interface NavbarProps {
@@ -24,7 +24,7 @@ export function Navbar({
   const innerRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLUListElement | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const header = headerRef.current;
     const inner = innerRef.current;
     const menu = menuRef.current;
@@ -129,8 +129,13 @@ export function Navbar({
     popovertargetaction: 'toggle'
   } as Record<string, string>;
 
+  const initialPopoverAttrs =
+    typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover')
+      ? ({ popover: 'auto' } as Record<string, string>)
+      : {};
+
   return (
-    <header ref={headerRef} className="stripe-header is-wide">
+    <header ref={headerRef} className="stripe-header">
       <div ref={innerRef} className="stripe-container header-grid">
         <a className="brand-lockup" href="/" onClick={handleLinkClick('/')}>
           <span className="brand-strong">jobboard</span>
@@ -146,7 +151,7 @@ export function Navbar({
           >
             Menu
           </button>
-          <ul ref={menuRef} id="site-menu" className="header-nav-list">
+          <ul ref={menuRef} id="site-menu" className="header-nav-list" {...initialPopoverAttrs}>
             {navItems.map((item) => (
               <li key={item.path}>
                 <a

@@ -1,13 +1,15 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useState, type FormEvent } from 'react';
 import {
   LEETCODE_DIFFICULTIES,
   LEETCODE_TRACKS,
   type LeetCodeCatalogQuestionDto,
   type LeetCodeDifficulty,
   type LeetCodeSearchResponseDto,
+  type LeetCodeTagOptionDto,
   type LeetCodeTrack
 } from '../../types/index.js';
 import { DataTable, type DataTableColumn } from '../common/DataTable.js';
+import { SearchableCombobox, type ComboboxOption } from '../common/SearchableCombobox.js';
 import {
   DifficultyBadge,
   LeetCodeStatusBadge,
@@ -40,6 +42,8 @@ export interface LeetCodeSearchFiltersState {
 
 interface LeetCodeSearchViewProps {
   response: LeetCodeSearchResponseDto | null;
+  tagOptions: LeetCodeTagOptionDto[];
+  tagsLoading: boolean;
   loading: boolean;
   syncing: boolean;
   errorMessage: string | null;
@@ -91,6 +95,8 @@ function buildPaginationItems(
 
 export function LeetCodeSearchView({
   response,
+  tagOptions,
+  tagsLoading,
   loading,
   syncing,
   errorMessage,
@@ -116,6 +122,16 @@ export function LeetCodeSearchView({
   const [jumpValue, setJumpValue] = useState(String(currentPage));
   const limitId = useId();
   const jumpId = useId();
+
+  const comboboxOptions = useMemo<ComboboxOption[]>(
+    () =>
+      tagOptions.map((tag) => ({
+        value: tag.slug,
+        label: tag.name,
+        hint: String(tag.questionCount)
+      })),
+    [tagOptions]
+  );
 
   useEffect(() => {
     setJumpValue(String(currentPage));
@@ -230,20 +246,19 @@ export function LeetCodeSearchView({
             </div>
 
             <div className="rail-section">
-              <label className="rail-heading" htmlFor="lc-catalog-tag">
-                Topic Tag Slug
-              </label>
-              <input
+              <SearchableCombobox
                 id="lc-catalog-tag"
-                className="stripe-input"
-                type="text"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder="e.g. array, database, tree"
+                name="tag"
+                label="Topic Tag"
                 value={filters.tag}
-                onChange={(event) =>
-                  onFiltersChange({ ...filters, tag: event.target.value, page: 1 })
+                options={comboboxOptions}
+                loading={tagsLoading}
+                placeholder="e.g. Dynamic Programming"
+                onInputChange={(nextValue) =>
+                  onFiltersChange({ ...filters, tag: nextValue, page: 1 })
+                }
+                onOptionSelect={(option) =>
+                  onFiltersChange({ ...filters, tag: option.value, page: 1 })
                 }
               />
 

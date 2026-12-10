@@ -15,6 +15,12 @@ export interface LeetCodeTagDto {
   slug: string;
 }
 
+export interface LeetCodeTagOptionDto {
+  name: string;
+  slug: string;
+  questionCount: number;
+}
+
 export interface LeetCodeDifficultyCountsDto {
   low: number;
   medium: number;
@@ -129,11 +135,12 @@ export interface SyncLeetCodeCatalogInput {
 }
 
 export interface ImportSolvedLeetCodeItemInput {
-  titleSlug?: string;
-  frontendQuestionId?: string;
-  title?: string;
-  difficulty?: LeetCodeDifficulty;
-  track?: LeetCodeTrack;
+  titleSlug: string;
+  frontendQuestionId: string;
+  title: string;
+  difficulty: LeetCodeDifficulty;
+  track: LeetCodeTrack;
+  solvedAt: string;
 }
 
 export interface ImportSolvedLeetCodeQuestionsInput {

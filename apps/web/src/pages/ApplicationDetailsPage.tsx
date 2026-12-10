@@ -6,6 +6,7 @@ import {
   updateJobApplicationStatus
 } from '../api/jobsApi.js';
 import { ConfirmDialog } from '../components/common/ConfirmDialog.js';
+import { HrMultiSelect } from '../components/common/HrMultiSelect.js';
 import { LocationPicker } from '../components/common/LocationPicker.js';
 import { ModalDialog } from '../components/common/ModalDialog.js';
 import { StatusBadge } from '../components/common/StatusBadge.js';
@@ -79,6 +80,8 @@ export function ApplicationDetailsPage({
   const [addWebsiteOpen, setAddWebsiteOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [updatingArchive, setUpdatingArchive] = useState(false);
+
+  const selectedEditResume = allResumes.find((res) => res.id === editResumeId) ?? null;
 
   const syncEditFormFromDetail = useCallback((data: JobApplicationDetailDto) => {
     setStatusDraft(data.status);
@@ -504,7 +507,7 @@ export function ApplicationDetailsPage({
                     onChange={setEditLocation}
                   />
                 </div>
-                <div className="field">
+                <div className="field span-two">
                   <label htmlFor="edit-job-website">Company Website</label>
                   <select
                     id="edit-job-website"
@@ -520,11 +523,16 @@ export function ApplicationDetailsPage({
                     ))}
                   </select>
                 </div>
-                <div className="field">
+                <div className="field span-two">
                   <label htmlFor="edit-job-resume">Resume</label>
                   <select
                     id="edit-job-resume"
                     name="resumeId"
+                    title={
+                      selectedEditResume
+                        ? `${selectedEditResume.title} (v${selectedEditResume.version} • ${selectedEditResume.fileName})`
+                        : 'No resume attached'
+                    }
                     value={editResumeId}
                     onChange={(e) => setEditResumeId(e.target.value)}
                   >
@@ -535,6 +543,12 @@ export function ApplicationDetailsPage({
                       </option>
                     ))}
                   </select>
+                  {selectedEditResume ? (
+                    <span className="field-hint">
+                      Selected: {selectedEditResume.title} (v{selectedEditResume.version} •{' '}
+                      {selectedEditResume.fileName})
+                    </span>
+                  ) : null}
                 </div>
               </div>
               <div className="field">
@@ -738,45 +752,15 @@ export function ApplicationDetailsPage({
               + Create new HR
             </button>
           </div>
-          <div className="hr-checklist">
-            {allHrs.length === 0 ? (
-              <p className="detail-sub">No saved HR contacts yet.</p>
-            ) : (
-              allHrs.map((hr) => {
-                const checked = selectedAttachIds.has(hr.id);
-                const matchesCompany = hr.companyId === detail.company.id;
-                return (
-                  <label
-                    key={hr.id}
-                    className={`hr-option ${matchesCompany ? 'is-company-match' : ''}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) => {
-                        setSelectedAttachIds((prev) => {
-                          const next = new Set(prev);
-                          if (e.target.checked) {
-                            next.add(hr.id);
-                          } else {
-                            next.delete(hr.id);
-                          }
-                          return next;
-                        });
-                      }}
-                    />
-                    <div>
-                      <strong>{hr.fullName}</strong>
-                      <span className="role-sub">
-                        {hr.companyName ? `${hr.companyName} • ` : ''}
-                        {hr.roleTitle || hr.email || 'HR Contact'}
-                      </span>
-                    </div>
-                  </label>
-                );
-              })
-            )}
-          </div>
+          <HrMultiSelect
+            id="detail-hr-select"
+            label="Saved HR Contacts"
+            hrs={allHrs}
+            selectedIds={selectedAttachIds}
+            prioritizeCompanyId={detail.company.id}
+            inlinePanel
+            onChange={setSelectedAttachIds}
+          />
           <div className="dialog-actions">
             <button
               type="button"

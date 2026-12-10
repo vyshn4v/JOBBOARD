@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
+  LeetCodeImportSchemaError,
   parseSolvedLeetCodeJson,
   type ImportSolvedLeetCodeItemInput
 } from '../../types/index.js';
@@ -57,14 +58,20 @@ export function LeetCodeImportModal({
       const extracted = parseSolvedLeetCodeJson(text);
       if (extracted.length === 0) {
         setParsedItems([]);
-        setParseError('No solved problems found. Check that solved items have slugs or IDs.');
+        setParseError('No solved problems (questionStatus: "SOLVED") found in this JSON.');
       } else {
         setParsedItems(extracted);
         setParseError(null);
       }
-    } catch {
+    } catch (error) {
       setParsedItems([]);
-      setParseError('Invalid JSON syntax.');
+      if (error instanceof SyntaxError) {
+        setParseError('Invalid JSON syntax.');
+      } else if (error instanceof LeetCodeImportSchemaError || error instanceof Error) {
+        setParseError(error.message);
+      } else {
+        setParseError('Invalid import JSON.');
+      }
     }
   };
 
@@ -100,12 +107,12 @@ export function LeetCodeImportModal({
         <div className="field">
           <label htmlFor={fileId}>Upload JSON file</label>
           <span id={fileHintId} className="field-hint">
-            Supports LeetCode export JSON (stat_status_pairs), GraphQL problem arrays, or slug/URL lists. Processed in small 200-item chunks to keep server memory low.
+            Strict userProgressQuestionList schema: array or data.userProgressQuestionList.questions envelope. Any mismatched shape or missing required fields is rejected.
           </span>
           <input
             id={fileId}
             type="file"
-            accept=".json,application/json,text/plain"
+            accept=".json,application/json"
             aria-describedby={fileHintId}
             disabled={busy}
             onChange={(event) => void handleFileChange(event)}
@@ -116,9 +123,9 @@ export function LeetCodeImportModal({
         </div>
 
         <div className="field">
-          <label htmlFor={textId}>Or paste JSON / slugs</label>
+          <label htmlFor={textId}>Or paste JSON</label>
           <span id={textHintId} className="field-hint">
-            Example: [&quot;two-sum&quot;, &quot;combine-two-tables&quot;] or full JSON payload
+            Requires frontendId, title, titleSlug, difficulty, lastSubmittedAt, numSubmitted, questionStatus, lastResult, and topicTags.
           </span>
           <textarea
             id={textId}
@@ -142,7 +149,7 @@ export function LeetCodeImportModal({
         ) : parsedItems.length > 0 ? (
           <output className="lc-import-summary" role="status" aria-live="polite">
             Detected <strong>{parsedItems.length.toLocaleString()}</strong> unique solved{' '}
-            {parsedItems.length === 1 ? 'problem' : 'problems'} ready to mark as Solved (duplicates skipped automatically).
+            {parsedItems.length === 1 ? 'problem' : 'problems'} with completion timestamps ready to upsert.
           </output>
         ) : null}
 

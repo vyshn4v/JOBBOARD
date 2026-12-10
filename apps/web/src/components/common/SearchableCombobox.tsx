@@ -62,10 +62,20 @@ export function SearchableCombobox({
     const substringMatches: ComboboxOption[] = [];
     for (const option of options) {
       const lowerLabel = option.label.toLowerCase();
+      const lowerValue = option.value.toLowerCase();
       const lowerHint = option.hint?.toLowerCase() ?? '';
-      if (lowerLabel.startsWith(query) || lowerHint === query) {
+      if (
+        lowerLabel.startsWith(query) ||
+        lowerValue === query ||
+        lowerValue.startsWith(query) ||
+        lowerHint === query
+      ) {
         prefixMatches.push(option);
-      } else if (lowerLabel.includes(query)) {
+      } else if (
+        lowerLabel.includes(query) ||
+        lowerValue.includes(query) ||
+        lowerHint.includes(query)
+      ) {
         substringMatches.push(option);
       }
     }
@@ -248,7 +258,10 @@ export function SearchableCombobox({
           ) : (
             <>
               {filtered.items.map((option, index) => {
-                const isSelected = option.label.toLowerCase() === value.trim().toLowerCase();
+                const normalizedValue = value.trim().toLowerCase();
+                const isSelected =
+                  option.label.toLowerCase() === normalizedValue ||
+                  option.value.toLowerCase() === normalizedValue;
                 const isActive = index === activeIndex;
                 return (
                   <li

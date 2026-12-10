@@ -1,208 +1,301 @@
-import type {
-  ImportSolvedLeetCodeItemInput,
-  LeetCodeDifficulty,
-  LeetCodeTrack
+import {
+  LEETCODE_DIFFICULTIES,
+  type ImportSolvedLeetCodeItemInput,
+  type LeetCodeDifficulty,
+  type LeetCodeTrack
 } from '../contracts/leetcode.js';
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const POSITIVE_INT_PATTERN = /^[1-9]\d{0,6}$/;
-const PROBLEM_URL_PATTERN = /leetcode\.com\/problems\/([a-z0-9-]+)/i;
+const ISO_DATETIME_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
-function normalizeSlugCandidate(raw: unknown): string | null {
-  if (typeof raw !== 'string') {
+const ROOT_ENVELOPE_KEYS = new Set(['data', 'userProgressQuestionList', 'questions', 'totalNum', 'hasMore']);
+const DATA_ENVELOPE_KEYS = new Set(['userProgressQuestionList']);
+const PROGRESS_LIST_KEYS = new Set(['questions', 'totalNum', 'hasMore']);
+const QUESTION_ITEM_KEYS = new Set([
+  'translatedTitle',
+  'frontendId',
+  'title',
+  'titleSlug',
+  'difficulty',
+  'lastSubmittedAt',
+  'numSubmitted',
+  'questionStatus',
+  'lastResult',
+  'topicTags'
+]);
+const TOPIC_TAG_KEYS = new Set(['name', 'slug', 'nameTranslated']);
+const QUESTION_STATUSES = new Set(['SOLVED', 'ATTEMPTED', 'TO_DO', 'TODO', 'NOT_STARTED']);
+
+export class LeetCodeImportSchemaError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LeetCodeImportSchemaError';
+  }
+}
+
+export function parseIsoTimestampString(value: unknown): string | null {
+  if (typeof value !== 'string') {
     return null;
   }
-  const trimmed = raw.trim();
-  if (!trimmed) {
+  const trimmed = value.trim();
+  if (!ISO_DATETIME_PATTERN.test(trimmed)) {
     return null;
   }
-  const urlMatch = trimmed.match(PROBLEM_URL_PATTERN);
-  const candidate = (urlMatch?.[1] ?? trimmed).replace(/^\/+|\/+$/g, '').toLowerCase();
-  return SLUG_PATTERN.test(candidate) ? candidate : null;
-}
-
-function normalizeFrontendIdCandidate(raw: unknown): string | null {
-  if (typeof raw === 'number' && Number.isInteger(raw) && raw > 0) {
-    return String(raw);
-  }
-  if (typeof raw !== 'string') {
+  const parsedMs = Date.parse(trimmed);
+  if (!Number.isFinite(parsedMs)) {
     return null;
   }
-  const cleaned = raw.trim().replace(/^#/, '');
-  return POSITIVE_INT_PATTERN.test(cleaned) ? cleaned : null;
+  return new Date(parsedMs).toISOString();
 }
 
-function normalizeDifficultyValue(raw: unknown): LeetCodeDifficulty | undefined {
-  if (typeof raw === 'string') {
-    const upper = raw.trim().toUpperCase();
-    if (upper === 'EASY' || upper === 'MEDIUM' || upper === 'HARD') {
-      return upper;
-    }
-    return undefined;
-  }
-  if (raw && typeof raw === 'object') {
-    const level = (raw as { level?: unknown }).level;
-    if (level === 1) {
-      return 'EASY';
-    }
-    if (level === 2) {
-      return 'MEDIUM';
-    }
-    if (level === 3) {
-      return 'HARD';
-    }
-  }
-  return undefined;
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function normalizeTrackValue(raw: unknown): LeetCodeTrack | undefined {
-  if (typeof raw !== 'string') {
-    return undefined;
+function assertAllowedKeys(
+  record: Record<string, unknown>,
+  allowed: ReadonlySet<string>,
+  location: string
+): void {
+  for (const key of Object.keys(record)) {
+    if (!allowed.has(key)) {
+      throw new LeetCodeImportSchemaError(`${location}: unexpected property "${key}".`);
+    }
   }
-  const upper = raw.trim().toUpperCase();
-  return upper === 'JS' || upper === 'SQL' ? upper : undefined;
 }
 
-function isStatusSolved(record: Record<string, unknown>, strictAcOnly: boolean): boolean {
-  const statusVal = record.status;
-  const statusDisplayVal = record.statusDisplay;
-
-  if (strictAcOnly) {
-    return typeof statusVal === 'string' && statusVal.trim().toLowerCase() === 'ac';
-  }
-
-  if (typeof statusVal === 'string') {
-    const lower = statusVal.trim().toLowerCase();
-    return lower === 'ac' || lower === 'accepted' || lower === 'solved';
-  }
-
-  if (statusVal === null) {
-    return false;
-  }
-
-  if (typeof statusDisplayVal === 'string') {
-    const lower = statusDisplayVal.trim().toLowerCase();
-    return lower === 'accepted' || lower === 'solved' || lower === 'ac';
-  }
-
-  return true;
-}
-
-function unwrapArrayEnvelope(parsed: unknown): { items: unknown[]; strictAcOnly: boolean } {
+function unwrapQuestionArray(parsed: unknown): unknown[] {
   if (Array.isArray(parsed)) {
-    return { items: parsed, strictAcOnly: false };
-  }
-  if (!parsed || typeof parsed !== 'object') {
-    return { items: [], strictAcOnly: false };
+    if (parsed.length === 0) {
+      throw new LeetCodeImportSchemaError('JSON array must contain at least one question object.');
+    }
+    return parsed;
   }
 
-  const obj = parsed as Record<string, unknown>;
-  if (Array.isArray(obj.stat_status_pairs)) {
-    return { items: obj.stat_status_pairs, strictAcOnly: true };
+  if (!isPlainObject(parsed)) {
+    throw new LeetCodeImportSchemaError(
+      'JSON must be an array of question objects or a userProgressQuestionList response.'
+    );
   }
 
-  const dataObj =
-    obj.data && typeof obj.data === 'object'
-      ? (obj.data as Record<string, unknown>)
-      : null;
-  if (dataObj) {
-    const qList =
-      dataObj.problemsetQuestionList && typeof dataObj.problemsetQuestionList === 'object'
-        ? (dataObj.problemsetQuestionList as Record<string, unknown>)
-        : null;
-    if (qList && Array.isArray(qList.questions)) {
-      return { items: qList.questions, strictAcOnly: false };
+  assertAllowedKeys(parsed, ROOT_ENVELOPE_KEYS, 'Root payload');
+
+  let questionsCandidate: unknown;
+  if ('data' in parsed) {
+    if (Object.keys(parsed).length !== 1) {
+      throw new LeetCodeImportSchemaError(
+        'Root payload with "data" cannot contain other top-level properties.'
+      );
     }
-    if (Array.isArray(dataObj.recentAcSubmissionList)) {
-      return { items: dataObj.recentAcSubmissionList, strictAcOnly: false };
+    if (!isPlainObject(parsed.data)) {
+      throw new LeetCodeImportSchemaError('"data" must be an object.');
     }
-    if (Array.isArray(dataObj.questions)) {
-      return { items: dataObj.questions, strictAcOnly: false };
+    assertAllowedKeys(parsed.data, DATA_ENVELOPE_KEYS, 'data');
+    if (!isPlainObject(parsed.data.userProgressQuestionList)) {
+      throw new LeetCodeImportSchemaError('"data.userProgressQuestionList" must be an object.');
     }
+    assertAllowedKeys(
+      parsed.data.userProgressQuestionList,
+      PROGRESS_LIST_KEYS,
+      'data.userProgressQuestionList'
+    );
+    questionsCandidate = parsed.data.userProgressQuestionList.questions;
+  } else if ('userProgressQuestionList' in parsed) {
+    if (Object.keys(parsed).length !== 1) {
+      throw new LeetCodeImportSchemaError(
+        'Root payload with "userProgressQuestionList" cannot contain other top-level properties.'
+      );
+    }
+    if (!isPlainObject(parsed.userProgressQuestionList)) {
+      throw new LeetCodeImportSchemaError('"userProgressQuestionList" must be an object.');
+    }
+    assertAllowedKeys(
+      parsed.userProgressQuestionList,
+      PROGRESS_LIST_KEYS,
+      'userProgressQuestionList'
+    );
+    questionsCandidate = parsed.userProgressQuestionList.questions;
+  } else if ('questions' in parsed) {
+    assertAllowedKeys(parsed, PROGRESS_LIST_KEYS, 'Root payload');
+    questionsCandidate = parsed.questions;
+  } else {
+    throw new LeetCodeImportSchemaError(
+      'Root payload must contain "questions", "userProgressQuestionList", or "data.userProgressQuestionList".'
+    );
   }
 
-  const directKeys = ['questions', 'solved', 'solvedQuestions', 'items', 'problems', 'submissions'];
-  for (const key of directKeys) {
-    const candidate = obj[key];
-    if (Array.isArray(candidate)) {
-      return { items: candidate, strictAcOnly: false };
-    }
+  if (!Array.isArray(questionsCandidate)) {
+    throw new LeetCodeImportSchemaError('"questions" must be an array.');
   }
-
-  return { items: [], strictAcOnly: false };
+  if (questionsCandidate.length === 0) {
+    throw new LeetCodeImportSchemaError('"questions" array cannot be empty.');
+  }
+  return questionsCandidate;
 }
 
-function extractEntry(
-  rawItem: unknown,
-  strictAcOnly: boolean
-): ImportSolvedLeetCodeItemInput | null {
-  if (typeof rawItem === 'string') {
-    const slug = normalizeSlugCandidate(rawItem);
-    if (slug) {
-      return { titleSlug: slug };
+function validateTopicTags(rawTags: unknown, itemLocation: string): LeetCodeTrack {
+  if (!Array.isArray(rawTags)) {
+    throw new LeetCodeImportSchemaError(`${itemLocation}: "topicTags" must be an array.`);
+  }
+
+  let track: LeetCodeTrack = 'JS';
+  for (let tagIndex = 0; tagIndex < rawTags.length; tagIndex += 1) {
+    const rawTag = rawTags[tagIndex];
+    const tagLocation = `${itemLocation}.topicTags[${tagIndex}]`;
+    if (!isPlainObject(rawTag)) {
+      throw new LeetCodeImportSchemaError(`${tagLocation}: must be an object.`);
     }
-    const id = normalizeFrontendIdCandidate(rawItem);
-    return id ? { frontendQuestionId: id } : null;
+    assertAllowedKeys(rawTag, TOPIC_TAG_KEYS, tagLocation);
+
+    if (typeof rawTag.name !== 'string' || rawTag.name.trim().length === 0) {
+      throw new LeetCodeImportSchemaError(`${tagLocation}: "name" must be a non-empty string.`);
+    }
+    if (typeof rawTag.slug !== 'string' || !SLUG_PATTERN.test(rawTag.slug.trim())) {
+      throw new LeetCodeImportSchemaError(
+        `${tagLocation}: "slug" must be a lowercase hyphenated slug.`
+      );
+    }
+    if (
+      'nameTranslated' in rawTag &&
+      rawTag.nameTranslated !== null &&
+      typeof rawTag.nameTranslated !== 'string'
+    ) {
+      throw new LeetCodeImportSchemaError(
+        `${tagLocation}: "nameTranslated" must be a string or null.`
+      );
+    }
+
+    if (rawTag.slug.trim() === 'database') {
+      track = 'SQL';
+    }
   }
 
-  if (!rawItem || typeof rawItem !== 'object') {
+  return track;
+}
+
+function validateAndExtractItem(
+  rawItem: unknown,
+  index: number
+): ImportSolvedLeetCodeItemInput | null {
+  const itemLocation = `Item #${index + 1}`;
+  if (!isPlainObject(rawItem)) {
+    throw new LeetCodeImportSchemaError(`${itemLocation}: must be a JSON object.`);
+  }
+  assertAllowedKeys(rawItem, QUESTION_ITEM_KEYS, itemLocation);
+
+  if (
+    'translatedTitle' in rawItem &&
+    rawItem.translatedTitle !== null &&
+    typeof rawItem.translatedTitle !== 'string'
+  ) {
+    throw new LeetCodeImportSchemaError(
+      `${itemLocation}: "translatedTitle" must be a string or null.`
+    );
+  }
+
+  if (
+    typeof rawItem.frontendId !== 'string' ||
+    !POSITIVE_INT_PATTERN.test(rawItem.frontendId.trim())
+  ) {
+    throw new LeetCodeImportSchemaError(
+      `${itemLocation}: "frontendId" must be a positive integer string.`
+    );
+  }
+
+  if (
+    typeof rawItem.title !== 'string' ||
+    rawItem.title.trim().length === 0 ||
+    rawItem.title.trim().length > 300
+  ) {
+    throw new LeetCodeImportSchemaError(
+      `${itemLocation}: "title" must be a non-empty string up to 300 characters.`
+    );
+  }
+
+  if (typeof rawItem.titleSlug !== 'string' || !SLUG_PATTERN.test(rawItem.titleSlug.trim())) {
+    throw new LeetCodeImportSchemaError(
+      `${itemLocation}: "titleSlug" must be a valid lowercase LeetCode slug.`
+    );
+  }
+
+  if (
+    typeof rawItem.difficulty !== 'string' ||
+    !(LEETCODE_DIFFICULTIES as readonly string[]).includes(rawItem.difficulty)
+  ) {
+    throw new LeetCodeImportSchemaError(
+      `${itemLocation}: "difficulty" must be one of EASY, MEDIUM, or HARD.`
+    );
+  }
+
+  if (
+    typeof rawItem.questionStatus !== 'string' ||
+    !QUESTION_STATUSES.has(rawItem.questionStatus)
+  ) {
+    throw new LeetCodeImportSchemaError(
+      `${itemLocation}: "questionStatus" must be SOLVED, ATTEMPTED, TO_DO, or NOT_STARTED.`
+    );
+  }
+
+  if (
+    typeof rawItem.numSubmitted !== 'number' ||
+    !Number.isInteger(rawItem.numSubmitted) ||
+    rawItem.numSubmitted < 0
+  ) {
+    throw new LeetCodeImportSchemaError(
+      `${itemLocation}: "numSubmitted" must be a non-negative integer.`
+    );
+  }
+
+  if (!('lastResult' in rawItem)) {
+    throw new LeetCodeImportSchemaError(`${itemLocation}: "lastResult" is required.`);
+  }
+  if (
+    rawItem.lastResult !== null &&
+    (typeof rawItem.lastResult !== 'string' || rawItem.lastResult.trim().length === 0)
+  ) {
+    throw new LeetCodeImportSchemaError(
+      `${itemLocation}: "lastResult" must be a non-empty string or null.`
+    );
+  }
+
+  if (!('lastSubmittedAt' in rawItem)) {
+    throw new LeetCodeImportSchemaError(`${itemLocation}: "lastSubmittedAt" is required.`);
+  }
+  const parsedSubmittedAt =
+    rawItem.lastSubmittedAt === null ? null : parseIsoTimestampString(rawItem.lastSubmittedAt);
+  if (rawItem.lastSubmittedAt !== null && parsedSubmittedAt === null) {
+    throw new LeetCodeImportSchemaError(
+      `${itemLocation}: "lastSubmittedAt" must be a valid ISO-8601 timestamp with timezone offset.`
+    );
+  }
+
+  const track = validateTopicTags(rawItem.topicTags, itemLocation);
+
+  if (rawItem.questionStatus !== 'SOLVED') {
     return null;
   }
 
-  const record = rawItem as Record<string, unknown>;
-  if (!isStatusSolved(record, strictAcOnly)) {
-    return null;
+  if (rawItem.numSubmitted < 1) {
+    throw new LeetCodeImportSchemaError(
+      `${itemLocation}: solved question must have "numSubmitted" >= 1.`
+    );
+  }
+  if (parsedSubmittedAt === null) {
+    throw new LeetCodeImportSchemaError(
+      `${itemLocation}: solved question must include a valid "lastSubmittedAt" timestamp.`
+    );
   }
 
-  const stat =
-    record.stat && typeof record.stat === 'object'
-      ? (record.stat as Record<string, unknown>)
-      : null;
-
-  const slug =
-    normalizeSlugCandidate(record.titleSlug) ??
-    normalizeSlugCandidate(record.title_slug) ??
-    normalizeSlugCandidate(record.slug) ??
-    normalizeSlugCandidate(stat?.question__title_slug) ??
-    normalizeSlugCandidate(record.url) ??
-    normalizeSlugCandidate(record.link) ??
-    normalizeSlugCandidate(record.href);
-
-  const frontendQuestionId =
-    normalizeFrontendIdCandidate(record.frontendQuestionId) ??
-    normalizeFrontendIdCandidate(record.frontend_question_id) ??
-    normalizeFrontendIdCandidate(record.questionFrontendId) ??
-    normalizeFrontendIdCandidate(stat?.frontend_question_id) ??
-    normalizeFrontendIdCandidate(record.id);
-
-  if (!slug && !frontendQuestionId) {
-    return null;
-  }
-
-  const item: ImportSolvedLeetCodeItemInput = {};
-  if (slug) {
-    item.titleSlug = slug;
-  }
-  if (frontendQuestionId) {
-    item.frontendQuestionId = frontendQuestionId;
-  }
-
-  const rawTitle = record.title ?? record.questionTitle ?? stat?.question__title;
-  if (typeof rawTitle === 'string' && rawTitle.trim().length > 0) {
-    item.title = rawTitle.trim().slice(0, 300);
-  }
-
-  const difficulty = normalizeDifficultyValue(record.difficulty);
-  if (difficulty) {
-    item.difficulty = difficulty;
-  }
-
-  const track = normalizeTrackValue(record.track);
-  if (track) {
-    item.track = track;
-  }
-
-  return item;
+  return {
+    titleSlug: rawItem.titleSlug.trim(),
+    frontendQuestionId: rawItem.frontendId.trim(),
+    title: rawItem.title.trim(),
+    difficulty: rawItem.difficulty as LeetCodeDifficulty,
+    track,
+    solvedAt: parsedSubmittedAt
+  };
 }
 
 export function parseSolvedLeetCodeJson(rawText: string): ImportSolvedLeetCodeItemInput[] {
@@ -211,38 +304,21 @@ export function parseSolvedLeetCodeJson(rawText: string): ImportSolvedLeetCodeIt
     return [];
   }
 
-  let parsedEntries: unknown[];
-  let strictAcOnly = false;
+  const parsed: unknown = JSON.parse(trimmed);
+  const rawQuestions = unwrapQuestionArray(parsed);
 
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    const parsed: unknown = JSON.parse(trimmed);
-    const unwrapped = unwrapArrayEnvelope(parsed);
-    parsedEntries = unwrapped.items;
-    strictAcOnly = unwrapped.strictAcOnly;
-  } else {
-    parsedEntries = trimmed
-      .split(/[\r\n,;]+/)
-      .map((token) => token.trim())
-      .filter((token) => token.length > 0);
-  }
-
-  const seen = new Set<string>();
-  const results: ImportSolvedLeetCodeItemInput[] = [];
-
-  for (const rawEntry of parsedEntries) {
-    const extracted = extractEntry(rawEntry, strictAcOnly);
-    if (!extracted) {
+  const bySlug = new Map<string, ImportSolvedLeetCodeItemInput>();
+  for (let index = 0; index < rawQuestions.length; index += 1) {
+    const validated = validateAndExtractItem(rawQuestions[index], index);
+    if (!validated) {
       continue;
     }
-    const dedupeKey = extracted.titleSlug
-      ? `slug:${extracted.titleSlug}`
-      : `id:${extracted.frontendQuestionId ?? ''}`;
-    if (seen.has(dedupeKey)) {
-      continue;
+
+    const existing = bySlug.get(validated.titleSlug);
+    if (!existing || Date.parse(validated.solvedAt) > Date.parse(existing.solvedAt)) {
+      bySlug.set(validated.titleSlug, validated);
     }
-    seen.add(dedupeKey);
-    results.push(extracted);
   }
 
-  return results;
+  return Array.from(bySlug.values());
 }

@@ -8,6 +8,7 @@ import type {
   LeetCodeSearchResponseDto,
   LeetCodeStatus,
   LeetCodeTagDto,
+  LeetCodeTagOptionDto,
   LeetCodeTrack,
   UpdateLeetCodeQuestionInput
 } from '@jobboard/shared';
@@ -46,11 +47,12 @@ export interface UpsertBoardQuestionParams {
 }
 
 export interface ImportSolvedBatchItem {
-  titleSlug: string | null;
-  frontendQuestionId: string | null;
-  title: string | null;
-  difficulty: LeetCodeDifficulty | null;
-  track: LeetCodeTrack | null;
+  titleSlug: string;
+  frontendQuestionId: string;
+  title: string;
+  difficulty: LeetCodeDifficulty;
+  track: LeetCodeTrack;
+  solvedAt: string;
 }
 
 export interface LeetCodeRepository {
@@ -58,6 +60,7 @@ export interface LeetCodeRepository {
   touchCatalogChecked(remoteTotal: number, latestFrontendId: string | null): Promise<void>;
   upsertCatalogBatch(items: LeetCodeCatalogEntry[]): Promise<number>;
   finalizeCatalogSync(remoteTotal: number, latestFrontendId: string | null): Promise<void>;
+  listCatalogTags(): Promise<LeetCodeTagOptionDto[]>;
   searchCatalog(
     userId: string,
     filters: LeetCodeCatalogSearchFilters

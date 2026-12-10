@@ -2,6 +2,7 @@ import {
   LEETCODE_DIFFICULTIES,
   LEETCODE_STATUSES,
   LEETCODE_TRACKS,
+  parseIsoTimestampString,
   type ImportSolvedLeetCodeQuestionsInput,
   type ImportSolvedLeetCodeQuestionsResultDto,
   type LeetCodeCatalogSyncResultDto,
@@ -11,6 +12,7 @@ import {
   type LeetCodeSearchResponseDto,
   type LeetCodeStatus,
   type LeetCodeTagDto,
+  type LeetCodeTagOptionDto,
   type LeetCodeTrack,
   type SaveLeetCodeQuestionInput,
   type UpdateLeetCodeQuestionInput
@@ -167,6 +169,14 @@ export class SyncLeetCodeCatalogUseCase {
       upsertedCount,
       status: updatedStatus
     };
+  }
+}
+
+export class ListLeetCodeTagsUseCase {
+  constructor(private readonly repo: LeetCodeRepository) {}
+
+  async execute(): Promise<LeetCodeTagOptionDto[]> {
+    return this.repo.listCatalogTags();
   }
 }
 
@@ -446,6 +456,80 @@ export class DeleteLeetCodeQuestionUseCase {
   }
 }
 
+const ALLOWED_IMPORT_ROOT_KEYS = new Set(['items']);
+const ALLOWED_IMPORT_ITEM_KEYS = new Set([
+  'titleSlug',
+  'frontendQuestionId',
+  'title',
+  'difficulty',
+  'track',
+  'solvedAt'
+]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function validateImportItem(rawItem: unknown, index: number): ImportSolvedBatchItem {
+  const itemLabel = `items[${index}]`;
+  if (!isPlainRecord(rawItem)) {
+    throw new DomainError('VALIDATION', `${itemLabel} must be an object.`);
+  }
+  for (const key of Object.keys(rawItem)) {
+    if (!ALLOWED_IMPORT_ITEM_KEYS.has(key)) {
+      throw new DomainError('VALIDATION', `${itemLabel} contains unexpected field "${key}".`);
+    }
+  }
+
+  if (typeof rawItem.titleSlug !== 'string' || !SLUG_PATTERN.test(rawItem.titleSlug.trim())) {
+    throw new DomainError('VALIDATION', `${itemLabel}.titleSlug must be a valid LeetCode slug.`);
+  }
+  if (
+    typeof rawItem.frontendQuestionId !== 'string' ||
+    !POSITIVE_ID_PATTERN.test(rawItem.frontendQuestionId.trim())
+  ) {
+    throw new DomainError(
+      'VALIDATION',
+      `${itemLabel}.frontendQuestionId must be a positive integer string.`
+    );
+  }
+  if (
+    typeof rawItem.title !== 'string' ||
+    rawItem.title.trim().length === 0 ||
+    rawItem.title.trim().length > 300
+  ) {
+    throw new DomainError(
+      'VALIDATION',
+      `${itemLabel}.title must be a non-empty string up to 300 characters.`
+    );
+  }
+  if (!isValidEnumValue(LEETCODE_DIFFICULTIES, rawItem.difficulty)) {
+    throw new DomainError(
+      'VALIDATION',
+      `${itemLabel}.difficulty must be EASY, MEDIUM, or HARD.`
+    );
+  }
+  if (!isValidEnumValue(LEETCODE_TRACKS, rawItem.track)) {
+    throw new DomainError('VALIDATION', `${itemLabel}.track must be JS or SQL.`);
+  }
+  const solvedAt = parseIsoTimestampString(rawItem.solvedAt);
+  if (solvedAt === null) {
+    throw new DomainError(
+      'VALIDATION',
+      `${itemLabel}.solvedAt must be a valid ISO-8601 timestamp with timezone offset.`
+    );
+  }
+
+  return {
+    titleSlug: rawItem.titleSlug.trim(),
+    frontendQuestionId: rawItem.frontendQuestionId.trim(),
+    title: rawItem.title.trim(),
+    difficulty: rawItem.difficulty,
+    track: rawItem.track,
+    solvedAt
+  };
+}
+
 export class ImportSolvedLeetCodeQuestionsUseCase {
   constructor(private readonly repo: LeetCodeRepository) {}
 
@@ -453,6 +537,14 @@ export class ImportSolvedLeetCodeQuestionsUseCase {
     userId: string,
     input: ImportSolvedLeetCodeQuestionsInput
   ): Promise<ImportSolvedLeetCodeQuestionsResultDto> {
+    if (!isPlainRecord(input)) {
+      throw new DomainError('VALIDATION', 'Import payload must be a JSON object.');
+    }
+    for (const key of Object.keys(input)) {
+      if (!ALLOWED_IMPORT_ROOT_KEYS.has(key)) {
+        throw new DomainError('VALIDATION', `Unexpected field "${key}" in import payload.`);
+      }
+    }
     if (!Array.isArray(input.items) || input.items.length === 0) {
       throw new DomainError('VALIDATION', 'At least one solved question item is required.');
     }
@@ -464,59 +556,14 @@ export class ImportSolvedLeetCodeQuestionsUseCase {
     }
 
     const deduped = new Map<string, ImportSolvedBatchItem>();
-    for (const rawItem of input.items) {
-      if (!rawItem || typeof rawItem !== 'object') {
-        continue;
-      }
-
-      let titleSlug: string | null = null;
-      if (typeof rawItem.titleSlug === 'string' && rawItem.titleSlug.trim().length > 0) {
-        titleSlug = normalizeTitleSlug(rawItem.titleSlug);
-      }
-
-      let frontendQuestionId: string | null = null;
-      if (
-        typeof rawItem.frontendQuestionId === 'string' &&
-        POSITIVE_ID_PATTERN.test(rawItem.frontendQuestionId.trim())
-      ) {
-        frontendQuestionId = rawItem.frontendQuestionId.trim();
-      }
-
-      if (!titleSlug && !frontendQuestionId) {
-        continue;
-      }
-
-      const difficulty =
-        rawItem.difficulty !== undefined && isValidEnumValue(LEETCODE_DIFFICULTIES, rawItem.difficulty)
-          ? rawItem.difficulty
-          : null;
-
-      const track =
-        rawItem.track !== undefined && isValidEnumValue(LEETCODE_TRACKS, rawItem.track)
-          ? rawItem.track
-          : null;
-
-      const title = normalizeOptionalText(rawItem.title);
-      const dedupeKey = titleSlug ? `slug:${titleSlug}` : `id:${frontendQuestionId ?? ''}`;
-      if (!deduped.has(dedupeKey)) {
-        deduped.set(dedupeKey, {
-          titleSlug,
-          frontendQuestionId,
-          title,
-          difficulty,
-          track
-        });
+    for (let index = 0; index < input.items.length; index += 1) {
+      const validated = validateImportItem(input.items[index], index);
+      const existing = deduped.get(validated.titleSlug);
+      if (!existing || Date.parse(validated.solvedAt) > Date.parse(existing.solvedAt)) {
+        deduped.set(validated.titleSlug, validated);
       }
     }
 
-    const sanitized = Array.from(deduped.values());
-    if (sanitized.length === 0) {
-      throw new DomainError(
-        'VALIDATION',
-        'No valid problem slugs or question IDs were found in the import payload.'
-      );
-    }
-
-    return this.repo.importSolvedQuestions(userId, sanitized);
+    return this.repo.importSolvedQuestions(userId, Array.from(deduped.values()));
   }
 }
