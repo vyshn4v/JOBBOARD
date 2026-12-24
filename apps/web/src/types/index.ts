@@ -11,7 +11,9 @@ export type AppRoute =
   | { view: 'hrs' }
   | { view: 'hrDetails'; hrId: string }
   | { view: 'resumes' }
-  | { view: 'leetcode'; tab: 'dashboard' | 'board' | 'search' };
+  | { view: 'leetcode'; tab: 'dashboard' | 'board' | 'search' }
+  | { view: 'usefulLinks' }
+  | { view: 'hackerNews' };
 
 export interface DriveFolderStatus {
   folderId: string | null;

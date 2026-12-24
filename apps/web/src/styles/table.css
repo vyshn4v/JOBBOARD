@@ -200,6 +200,7 @@
 .status-SAVED { background: var(--surface-tint); color: var(--slate); }
 .status-APPLIED { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
 .status-SCREENING { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+.status-TAKE_HOME_ASSIGNMENT { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
 .status-INTERVIEW { background: #fffbeb; color: #b45309; border-color: #fde68a; }
 .status-OFFER { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
 .status-REJECTED { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
@@ -336,6 +337,113 @@
   --col-6: "Action";
 }
 
+#interview-bank-table {
+  --col-2: "Tags";
+  --col-3: "Difficulty";
+  --col-4: "Solution";
+  --col-5: "Updated";
+  --col-6: "Action";
+}
+
+#hacker-news-table {
+  --col-2: "Points";
+  --col-3: "Comments";
+  --col-4: "Age";
+  --col-5: "Digest";
+  --col-6: "Action";
+}
+
+#useful-links-table {
+  --col-2: "URL";
+  --col-3: "Added";
+  --col-4: "Action";
+}
+
+.table-pagination-wrap {
+  padding-inline: 16px;
+  padding-block-end: 16px;
+}
+
+.ul-parent-hint {
+  margin: 0;
+}
+
+.ul-toggle-btn {
+  flex: none;
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: max(32px, var(--target-size));
+  min-block-size: max(32px, var(--target-size));
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--slate);
+  cursor: pointer;
+}
+
+.ul-action-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.ul-action-group .btn {
+  white-space: nowrap;
+}
+
+.ul-toggle-btn:hover {
+  border-color: var(--indigo);
+  color: var(--indigo);
+  background: var(--indigo-soft);
+}
+
+.ul-chevron {
+  transition: transform 0.18s ease;
+}
+
+.ul-toggle-btn.is-collapsed .ul-chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ul-chevron {
+    transition: none;
+  }
+}
+
+.stripe-table tbody tr.ul-sublink-row {
+  margin-inline-start: 16px;
+  border-inline-start: 3px solid var(--indigo);
+  background: var(--surface-tint);
+}
+
+.stripe-table tbody tr.ul-sublink-row th,
+.stripe-table tbody tr.ul-sublink-row td {
+  background: var(--surface-tint);
+}
+
+.ul-sublink-title-cell {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ul-sublink-branch {
+  flex: none;
+  color: var(--muted);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.ul-sublink-text {
+  min-inline-size: 0;
+  display: block;
+}
+
 @media (min-width: 701px) {
   .table-meta-bar {
     padding: 14px 20px;
@@ -429,5 +537,33 @@
     display: inline-flex;
     flex-wrap: nowrap;
     gap: 10px;
+  }
+
+  .ul-action-group {
+    display: flex;
+    inline-size: 100%;
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
+
+  .stripe-table tbody tr.ul-sublink-row {
+    margin-inline-start: 0;
+    border-inline-start: 0;
+  }
+
+  .stripe-table tbody tr.ul-sublink-row th {
+    display: table-cell;
+    padding-inline-start: 28px;
+    box-shadow: inset 3px 0 0 var(--indigo);
+  }
+
+  .ul-sublink-title-cell .ul-sublink-branch {
+    display: inline;
+    margin-inline-end: 6px;
+  }
+
+  .ul-sublink-title-cell .ul-sublink-text {
+    display: inline-block;
+    vertical-align: top;
   }
 }

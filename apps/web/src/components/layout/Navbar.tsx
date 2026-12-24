@@ -121,6 +121,8 @@ export function Navbar({
     { label: 'HR Contacts', path: '/hrs', view: 'hrs' },
     { label: 'Resumes', path: '/resumes', view: 'resumes' },
     { label: 'LeetCode', path: '/leetcode', view: 'leetcode' },
+    { label: 'Useful Links', path: '/useful-links', view: 'usefulLinks' },
+    { label: 'Hacker News', path: '/hacker-news', view: 'hackerNews' },
     { label: 'Archive', path: '/archive', view: 'archive' }
   ];
 

@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -379,6 +380,193 @@ test('requireAuth middleware rejects unauthenticated requests with 401 and attac
     const body = (await authedRes.json()) as { auth: { userId: string; email: string } };
     assert.equal(body.auth.userId, user.id);
     assert.equal(body.auth.email, 'vyshnavpcnaravoor@gmail.com');
+
+    const bearerAuthedRes = await fetch(`${baseUrl}/api/protected`, {
+      headers: { Authorization: `Bearer ${signedSid}` }
+    });
+    assert.equal(bearerAuthedRes.status, 200);
+
+    const invalidBearerWithValidCookieRes = await fetch(`${baseUrl}/api/protected`, {
+      headers: {
+        Authorization: 'Bearer invalid.token',
+        Cookie: `jobboard_sid=${encodeURIComponent(signedSid)}`
+      }
+    });
+    assert.equal(invalidBearerWithValidCookieRes.status, 401);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('Android OAuth PKCE handoff exchanges single-use code for Bearer token and revokes on logout', async () => {
+  const { server, sessionsMap } = createInMemoryHarness('vyshnavpcnaravoor@gmail.com');
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    const badParamsRes = await fetch(
+      `${baseUrl}/api/auth/google?platform=android&app_state=short&app_challenge=bad`,
+      { redirect: 'manual' }
+    );
+    assert.equal(badParamsRes.status, 400);
+
+    const appState = randomBytes(24).toString('base64url');
+    const appVerifier = randomBytes(32).toString('base64url');
+    const appChallenge = createHash('sha256').update(appVerifier).digest('base64url');
+
+    const startRes = await fetch(
+      `${baseUrl}/api/auth/google?platform=android&app_state=${encodeURIComponent(appState)}&app_challenge=${encodeURIComponent(appChallenge)}`,
+      { redirect: 'manual' }
+    );
+    assert.equal(startRes.status, 302);
+    const googleAuthUrl = new URL(startRes.headers.get('location') ?? '');
+    const serverState = googleAuthUrl.searchParams.get('state') ?? '';
+    const txJar = extractCookiePairs(startRes.headers.getSetCookie());
+    assert.ok(txJar.jobboard_oauth_tx);
+
+    const callbackRes = await fetch(
+      `${baseUrl}/api/auth/google/callback?code=oauth-code-1&state=${encodeURIComponent(serverState)}`,
+      {
+        redirect: 'manual',
+        headers: {
+          Cookie: `jobboard_oauth_tx=${encodeURIComponent(txJar.jobboard_oauth_tx)}`
+        }
+      }
+    );
+    assert.equal(callbackRes.status, 302);
+    const appRedirectRaw = callbackRes.headers.get('location') ?? '';
+    assert.ok(appRedirectRaw.startsWith('com.vyshnavpc.jobboard://oauth/callback?'));
+    const sidCookies = callbackRes.headers.getSetCookie();
+    assert.ok(!sidCookies.some((c) => c.startsWith('jobboard_sid=') && !c.includes('Max-Age=0')));
+
+    const appRedirectUrl = new URL(appRedirectRaw);
+    assert.equal(appRedirectUrl.searchParams.get('state'), appState);
+    const handoffCode = appRedirectUrl.searchParams.get('code') ?? '';
+    assert.ok(handoffCode.length >= 32);
+
+    const wrongVerifierRes = await fetch(`${baseUrl}/api/auth/mobile/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: handoffCode,
+        codeVerifier: randomBytes(32).toString('base64url')
+      })
+    });
+    assert.equal(wrongVerifierRes.status, 401);
+
+    const replayAfterFailedAttemptRes = await fetch(`${baseUrl}/api/auth/mobile/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: handoffCode,
+        codeVerifier: appVerifier
+      })
+    });
+    assert.equal(replayAfterFailedAttemptRes.status, 401);
+
+    const startRes2 = await fetch(
+      `${baseUrl}/api/auth/google?platform=android&app_state=${encodeURIComponent(appState)}&app_challenge=${encodeURIComponent(appChallenge)}`,
+      { redirect: 'manual' }
+    );
+    const serverState2 = new URL(startRes2.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    const txJar2 = extractCookiePairs(startRes2.headers.getSetCookie());
+    const callbackRes2 = await fetch(
+      `${baseUrl}/api/auth/google/callback?code=oauth-code-2&state=${encodeURIComponent(serverState2)}`,
+      {
+        redirect: 'manual',
+        headers: {
+          Cookie: `jobboard_oauth_tx=${encodeURIComponent(txJar2.jobboard_oauth_tx ?? '')}`
+        }
+      }
+    );
+    const handoffCode2 = new URL(callbackRes2.headers.get('location') ?? '').searchParams.get('code') ?? '';
+
+    const exchangeRes = await fetch(`${baseUrl}/api/auth/mobile/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: handoffCode2,
+        codeVerifier: appVerifier
+      })
+    });
+    assert.equal(exchangeRes.status, 200);
+    assert.equal(exchangeRes.headers.get('cache-control'), 'no-store');
+    const exchanged = (await exchangeRes.json()) as {
+      token: string;
+      user: { email: string };
+      expiresAt: string;
+    };
+    assert.ok(exchanged.token.includes('.'));
+    assert.equal(exchanged.user.email, 'vyshnavpcnaravoor@gmail.com');
+    assert.ok(Date.parse(exchanged.expiresAt) > Date.now());
+
+    const reuseRes = await fetch(`${baseUrl}/api/auth/mobile/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: handoffCode2,
+        codeVerifier: appVerifier
+      })
+    });
+    assert.equal(reuseRes.status, 401);
+
+    const meRes = await fetch(`${baseUrl}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${exchanged.token}` }
+    });
+    assert.equal(meRes.status, 200);
+    const meBody = (await meRes.json()) as { authenticated: boolean; user: { email: string } };
+    assert.equal(meBody.authenticated, true);
+    assert.equal(meBody.user.email, 'vyshnavpcnaravoor@gmail.com');
+
+    const logoutRes = await fetch(`${baseUrl}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${exchanged.token}` }
+    });
+    assert.equal(logoutRes.status, 200);
+    assert.equal(sessionsMap.size, 0);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('Android OAuth callback redirects unauthorized email errors back to app scheme', async () => {
+  const { server, sessionsMap } = createInMemoryHarness('stranger@gmail.com');
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    const appState = randomBytes(24).toString('base64url');
+    const appVerifier = randomBytes(32).toString('base64url');
+    const appChallenge = createHash('sha256').update(appVerifier).digest('base64url');
+
+    const startRes = await fetch(
+      `${baseUrl}/api/auth/google?platform=android&app_state=${encodeURIComponent(appState)}&app_challenge=${encodeURIComponent(appChallenge)}`,
+      { redirect: 'manual' }
+    );
+    const serverState = new URL(startRes.headers.get('location') ?? '').searchParams.get('state') ?? '';
+    const txJar = extractCookiePairs(startRes.headers.getSetCookie());
+
+    const callbackRes = await fetch(
+      `${baseUrl}/api/auth/google/callback?code=oauth-code-1&state=${encodeURIComponent(serverState)}`,
+      {
+        redirect: 'manual',
+        headers: {
+          Cookie: `jobboard_oauth_tx=${encodeURIComponent(txJar.jobboard_oauth_tx ?? '')}`
+        }
+      }
+    );
+    assert.equal(callbackRes.status, 302);
+    const redirectUrl = new URL(callbackRes.headers.get('location') ?? '');
+    assert.equal(redirectUrl.protocol, 'com.vyshnavpc.jobboard:');
+    assert.equal(redirectUrl.searchParams.get('error'), 'unauthorized_email');
+    assert.equal(redirectUrl.searchParams.get('state'), appState);
+    assert.equal(sessionsMap.size, 0);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

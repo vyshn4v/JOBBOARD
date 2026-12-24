@@ -5,10 +5,17 @@ interface ModalDialogProps {
   open: boolean;
   title: string;
   onClose: () => void;
+  dialogClassName?: string | undefined;
   children: ReactNode;
 }
 
-export function ModalDialog({ open, title, onClose, children }: ModalDialogProps) {
+export function ModalDialog({
+  open,
+  title,
+  onClose,
+  dialogClassName,
+  children
+}: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const titleId = useId();
 
@@ -87,7 +94,7 @@ export function ModalDialog({ open, title, onClose, children }: ModalDialogProps
   return (
     <dialog
       ref={dialogRef}
-      className="modal-dialog"
+      className={dialogClassName ? `modal-dialog ${dialogClassName}` : 'modal-dialog'}
       aria-labelledby={titleId}
       {...closedByProps}
     >

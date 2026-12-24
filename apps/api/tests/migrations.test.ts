@@ -149,4 +149,49 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   assert.match(leetcodeSql, /CREATE TABLE IF NOT EXISTS leetcode_catalog_questions/);
   assert.match(leetcodeSql, /CREATE TABLE IF NOT EXISTS leetcode_questions/);
   assert.equal(forbiddenCommentPattern.test(leetcodeSql), false);
+
+  const interviewMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/007_interview_bank.sql'
+  );
+  const interviewSql = fs.readFileSync(interviewMigrationPath, 'utf8');
+  assert.match(interviewSql, /CREATE TABLE IF NOT EXISTS interview_questions/);
+  assert.match(interviewSql, /CREATE TABLE IF NOT EXISTS interview_tags/);
+  assert.match(interviewSql, /CREATE TABLE IF NOT EXISTS interview_question_tags/);
+  assert.equal(forbiddenCommentPattern.test(interviewSql), false);
+
+  const hackerNewsMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/008_hacker_news.sql'
+  );
+  const hackerNewsSql = fs.readFileSync(hackerNewsMigrationPath, 'utf8');
+  assert.match(hackerNewsSql, /CREATE TABLE IF NOT EXISTS hacker_news_stories/);
+  assert.match(hackerNewsSql, /CREATE TABLE IF NOT EXISTS hacker_news_digest_state/);
+  assert.equal(forbiddenCommentPattern.test(hackerNewsSql), false);
+
+  const usefulLinksMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/009_useful_links.sql'
+  );
+  const usefulLinksSql = fs.readFileSync(usefulLinksMigrationPath, 'utf8');
+  assert.match(usefulLinksSql, /CREATE TABLE IF NOT EXISTS useful_links/);
+  assert.equal(forbiddenCommentPattern.test(usefulLinksSql), false);
+
+  const usefulLinkSublinksMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/010_useful_link_sublinks.sql'
+  );
+  const usefulLinkSublinksSql = fs.readFileSync(usefulLinkSublinksMigrationPath, 'utf8');
+  assert.match(usefulLinkSublinksSql, /ADD COLUMN IF NOT EXISTS parent_id UUID/);
+  assert.match(usefulLinkSublinksSql, /useful_links_no_self_parent/);
+  assert.equal(forbiddenCommentPattern.test(usefulLinkSublinksSql), false);
+
+  const takeHomeMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/011_take_home_assignment_status.sql'
+  );
+  const takeHomeSql = fs.readFileSync(takeHomeMigrationPath, 'utf8');
+  assert.match(takeHomeSql, /TAKE_HOME_ASSIGNMENT/);
+  assert.match(takeHomeSql, /job_applications_status_chk/);
+  assert.equal(forbiddenCommentPattern.test(takeHomeSql), false);
 });

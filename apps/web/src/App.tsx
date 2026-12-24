@@ -17,10 +17,12 @@ import { CompaniesPage } from './pages/CompaniesPage.js';
 import { CompanyDetailsPage } from './pages/CompanyDetailsPage.js';
 import { HrContactsPage } from './pages/HrContactsPage.js';
 import { HrDetailsPage } from './pages/HrDetailsPage.js';
+import { HackerNewsPage } from './pages/HackerNewsPage.js';
 import { LeetCodePage } from './pages/LeetCodePage.js';
 import { LogApplicationPage } from './pages/LogApplicationPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { ResumesPage } from './pages/ResumesPage.js';
+import { UsefulLinksPage } from './pages/UsefulLinksPage.js';
 import type {
   AppRoute,
   AuthSessionStateDto,
@@ -67,6 +69,12 @@ function parseRouteFromLocation(locationPath: string): AppRoute {
   }
   if (pathname === '/leetcode/search') {
     return { view: 'leetcode', tab: 'search' };
+  }
+  if (pathname === '/useful-links') {
+    return { view: 'usefulLinks' };
+  }
+  if (pathname === '/hacker-news') {
+    return { view: 'hackerNews' };
   }
   const hrMatch = pathname.match(/^\/hrs\/([^/]+)$/);
   if (hrMatch?.[1]) {
@@ -173,7 +181,9 @@ export function App() {
       hrs: 'HR Contacts',
       hrDetails: 'HR contact details',
       resumes: 'Resumes',
-      leetcode: 'LeetCode Dashboard'
+      leetcode: 'LeetCode Dashboard',
+      usefulLinks: 'Useful Links',
+      hackerNews: 'Hacker News'
     };
     const activeRoute = parseRouteFromLocation(locationUrl);
     const activeTitle = session?.authenticated
@@ -315,6 +325,10 @@ export function App() {
             onNavigate={navigate}
             onNotify={notify}
           />
+        ) : route.view === 'usefulLinks' ? (
+          <UsefulLinksPage onNotify={notify} />
+        ) : route.view === 'hackerNews' ? (
+          <HackerNewsPage onNotify={notify} />
         ) : route.view === 'archive' ? (
           <ArchivePage
             companies={companies}

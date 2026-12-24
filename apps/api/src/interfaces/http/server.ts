@@ -43,6 +43,29 @@ import {
   UpdateLeetCodeQuestionUseCase
 } from '../../application/useCases/leetcode/LeetCodeUseCases.js';
 import {
+  CreateInterviewQuestionUseCase,
+  DeleteInterviewQuestionUseCase,
+  GenerateInterviewSolutionUseCase,
+  GetInterviewAiStatusUseCase,
+  GetInterviewQuestionUseCase,
+  ListInterviewQuestionsUseCase,
+  ListInterviewTagsUseCase,
+  UpdateInterviewQuestionUseCase
+} from '../../application/useCases/interviewBank/InterviewBankUseCases.js';
+import {
+  GetHackerNewsEmailPreviewUseCase,
+  GetHackerNewsFeedUseCase,
+  RunScheduledHackerNewsDigestUseCase,
+  SendHackerNewsDigestUseCase,
+  SyncHackerNewsUseCase
+} from '../../application/useCases/hackerNews/HackerNewsUseCases.js';
+import {
+  CreateUsefulLinkUseCase,
+  DeleteUsefulLinkUseCase,
+  ListUsefulLinksUseCase,
+  UpdateUsefulLinkUseCase
+} from '../../application/useCases/usefulLinks/UsefulLinkUseCases.js';
+import {
   ListCitiesUseCase,
   ListCountriesUseCase,
   ListStatesUseCase
@@ -62,28 +85,41 @@ import {
 import type { AuthSessionRepository } from '../../domain/repositories/AuthSessionRepository.js';
 import type { CompanyRepository } from '../../domain/repositories/CompanyRepository.js';
 import type { HrRepository } from '../../domain/repositories/HrRepository.js';
+import type { HackerNewsRepository } from '../../domain/repositories/HackerNewsRepository.js';
+import type { InterviewQuestionRepository } from '../../domain/repositories/InterviewQuestionRepository.js';
 import type { JobApplicationRepository } from '../../domain/repositories/JobApplicationRepository.js';
 import type { LeetCodeRepository } from '../../domain/repositories/LeetCodeRepository.js';
 import type { ResumeRepository } from '../../domain/repositories/ResumeRepository.js';
+import type { UsefulLinkRepository } from '../../domain/repositories/UsefulLinkRepository.js';
 import type { UserRepository } from '../../domain/repositories/UserRepository.js';
 import type { WebsiteRepository } from '../../domain/repositories/WebsiteRepository.js';
 import type { DatabaseHealthPort } from '../../domain/services/DatabaseHealthPort.js';
 import type { DriveStoragePort } from '../../domain/services/DriveStoragePort.js';
+import type { EmailSenderPort } from '../../domain/services/EmailSenderPort.js';
 import type { GoogleOAuthPort } from '../../domain/services/GoogleOAuthPort.js';
+import type { HackerNewsFeedPort } from '../../domain/services/HackerNewsFeedPort.js';
+import type { InterviewAiPort } from '../../domain/services/InterviewAiPort.js';
 import type { LeetCodeCatalogPort } from '../../domain/services/LeetCodeCatalogPort.js';
 import type { LocationCatalogPort } from '../../domain/services/LocationCatalogPort.js';
 import { loadEnv, type AppEnv } from '../../infrastructure/config/env.js';
 import { createPgPool, PgDatabaseHealthAdapter } from '../../infrastructure/db/pool.js';
 import { PgAuthSessionRepository } from '../../infrastructure/db/repositories/PgAuthSessionRepository.js';
 import { PgCompanyRepository } from '../../infrastructure/db/repositories/PgCompanyRepository.js';
+import { PgHackerNewsRepository } from '../../infrastructure/db/repositories/PgHackerNewsRepository.js';
 import { PgHrRepository } from '../../infrastructure/db/repositories/PgHrRepository.js';
+import { PgInterviewQuestionRepository } from '../../infrastructure/db/repositories/PgInterviewQuestionRepository.js';
 import { PgJobApplicationRepository } from '../../infrastructure/db/repositories/PgJobApplicationRepository.js';
 import { PgLeetCodeRepository } from '../../infrastructure/db/repositories/PgLeetCodeRepository.js';
 import { PgResumeRepository } from '../../infrastructure/db/repositories/PgResumeRepository.js';
+import { PgUsefulLinkRepository } from '../../infrastructure/db/repositories/PgUsefulLinkRepository.js';
 import { PgUserRepository } from '../../infrastructure/db/repositories/PgUserRepository.js';
 import { PgWebsiteRepository } from '../../infrastructure/db/repositories/PgWebsiteRepository.js';
 import { GoogleDriveClient } from '../../infrastructure/google/GoogleDriveClient.js';
 import { GoogleOAuthClient } from '../../infrastructure/google/GoogleOAuthClient.js';
+import { AiSolutionClient } from '../../infrastructure/ai/AiSolutionClient.js';
+import { SmtpEmailClient } from '../../infrastructure/email/SmtpEmailClient.js';
+import { HackerNewsHtmlClient } from '../../infrastructure/hackerNews/HackerNewsHtmlClient.js';
+import { HackerNewsScheduler } from '../../infrastructure/hackerNews/HackerNewsScheduler.js';
 import { LeetCodeGraphqlClient } from '../../infrastructure/leetcode/LeetCodeGraphqlClient.js';
 import { CountryStateCityClient } from '../../infrastructure/location/CountryStateCityClient.js';
 import { AesGcmCipher } from '../../infrastructure/security/AesGcmCipher.js';
@@ -92,12 +128,15 @@ import { sendJson, type HttpContext } from './context.js';
 import { createAuthController } from './controllers/authController.js';
 import { createCompanyController } from './controllers/companyController.js';
 import { createDriveController } from './controllers/driveController.js';
+import { createHackerNewsController } from './controllers/hackerNewsController.js';
 import { createHealthController } from './controllers/healthController.js';
 import { createHrController } from './controllers/hrController.js';
+import { createInterviewBankController } from './controllers/interviewBankController.js';
 import { createJobController } from './controllers/jobController.js';
 import { createLeetCodeController } from './controllers/leetcodeController.js';
 import { createLocationController } from './controllers/locationController.js';
 import { createResumeController } from './controllers/resumeController.js';
+import { createUsefulLinkController } from './controllers/usefulLinkController.js';
 import { createWebsiteController } from './controllers/websiteController.js';
 import { createRequireAuth } from './middleware/requireAuth.js';
 import { HttpRouter } from './router.js';
@@ -125,10 +164,17 @@ export interface AppServerOverrides {
   resumes?: ResumeRepository | undefined;
   jobs?: JobApplicationRepository | undefined;
   leetcode?: LeetCodeRepository | undefined;
+  interviewQuestions?: InterviewQuestionRepository | undefined;
+  hackerNews?: HackerNewsRepository | undefined;
+  usefulLinks?: UsefulLinkRepository | undefined;
   googleOAuth?: GoogleOAuthPort | undefined;
   driveStorage?: DriveStoragePort | undefined;
   locationCatalog?: LocationCatalogPort | undefined;
   leetcodeCatalog?: LeetCodeCatalogPort | undefined;
+  interviewAi?: InterviewAiPort | undefined;
+  hackerNewsFeed?: HackerNewsFeedPort | undefined;
+  emailSender?: EmailSenderPort | undefined;
+  enableScheduler?: boolean | undefined;
   staticDir?: string | null | undefined;
 }
 
@@ -147,6 +193,10 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   const resumes = overrides.resumes ?? new PgResumeRepository(pool);
   const jobs = overrides.jobs ?? new PgJobApplicationRepository(pool);
   const leetcodeRepo = overrides.leetcode ?? new PgLeetCodeRepository(pool);
+  const interviewQuestionsRepo =
+    overrides.interviewQuestions ?? new PgInterviewQuestionRepository(pool);
+  const hackerNewsRepo = overrides.hackerNews ?? new PgHackerNewsRepository(pool);
+  const usefulLinksRepo = overrides.usefulLinks ?? new PgUsefulLinkRepository(pool);
 
   const googleOAuth =
     overrides.googleOAuth ??
@@ -162,6 +212,33 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   const locationCatalog =
     overrides.locationCatalog ?? new CountryStateCityClient(env.countryStateCityApiKey ?? '');
   const leetcodeCatalog = overrides.leetcodeCatalog ?? new LeetCodeGraphqlClient();
+  const interviewAi =
+    overrides.interviewAi ??
+    new AiSolutionClient({
+      appOrigin: env.appOrigin,
+      openrouterApiKey: env.openrouterApiKey,
+      openrouterBaseUrl: env.openrouterBaseUrl,
+      openrouterModel: env.openrouterModel,
+      openrouterModels: env.openrouterModels
+    });
+  const hackerNewsFeed = overrides.hackerNewsFeed ?? new HackerNewsHtmlClient();
+  const emailSender =
+    overrides.emailSender ??
+    new SmtpEmailClient({
+      host: env.smtpHost ?? '',
+      port: env.smtpPort ?? 465,
+      secure: env.smtpSecure ?? (env.smtpPort ?? 465) === 465,
+      user: env.smtpUser ?? '',
+      pass: env.smtpPass ?? '',
+      from: env.smtpFrom ?? env.smtpUser ?? ''
+    });
+  const hnScheduleConfig = {
+    digestEnabled: env.hnDigestEnabled ?? true,
+    recipientEmail: env.hnDigestToEmail ?? env.allowedGoogleEmail,
+    hour: env.hnDigestHour ?? 7,
+    minute: env.hnDigestMinute ?? 0,
+    timeZone: env.hnDigestTimezone ?? 'Asia/Kolkata'
+  };
 
   const tokenCipher = new AesGcmCipher(env.sessionSecret);
   const cookieSigner = new CookieSigner(env.sessionSecret);
@@ -269,12 +346,55 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     importSolved: new ImportSolvedLeetCodeQuestionsUseCase(leetcodeRepo)
   });
 
+  const interviewBankController = createInterviewBankController({
+    listQuestions: new ListInterviewQuestionsUseCase(interviewQuestionsRepo),
+    listTags: new ListInterviewTagsUseCase(interviewQuestionsRepo),
+    getQuestion: new GetInterviewQuestionUseCase(interviewQuestionsRepo),
+    createQuestion: new CreateInterviewQuestionUseCase(interviewQuestionsRepo),
+    updateQuestion: new UpdateInterviewQuestionUseCase(interviewQuestionsRepo),
+    deleteQuestion: new DeleteInterviewQuestionUseCase(interviewQuestionsRepo),
+    getAiStatus: new GetInterviewAiStatusUseCase(interviewAi),
+    generateSolution: new GenerateInterviewSolutionUseCase(interviewQuestionsRepo, interviewAi)
+  });
+
+  const syncHackerNews = new SyncHackerNewsUseCase(
+    hackerNewsRepo,
+    hackerNewsFeed,
+    emailSender,
+    hnScheduleConfig
+  );
+  const sendHackerNewsDigest = new SendHackerNewsDigestUseCase(
+    hackerNewsRepo,
+    syncHackerNews,
+    emailSender,
+    hnScheduleConfig
+  );
+  const runScheduledHackerNewsDigest = new RunScheduledHackerNewsDigestUseCase(
+    hackerNewsRepo,
+    sendHackerNewsDigest,
+    hnScheduleConfig
+  );
+  const hackerNewsController = createHackerNewsController({
+    getFeed: new GetHackerNewsFeedUseCase(hackerNewsRepo, emailSender, hnScheduleConfig),
+    syncFeed: syncHackerNews,
+    previewEmail: new GetHackerNewsEmailPreviewUseCase(hackerNewsRepo, hnScheduleConfig),
+    sendDigest: sendHackerNewsDigest
+  });
+
+  const usefulLinkController = createUsefulLinkController({
+    listLinks: new ListUsefulLinksUseCase(usefulLinksRepo),
+    createLink: new CreateUsefulLinkUseCase(usefulLinksRepo),
+    updateLink: new UpdateUsefulLinkUseCase(usefulLinksRepo),
+    deleteLink: new DeleteUsefulLinkUseCase(usefulLinksRepo)
+  });
+
   const requireAuth = createRequireAuth(validateSession, cookieSigner);
   const router = new HttpRouter();
 
   router.register('GET', '/api/health', createHealthController(healthUseCase));
   router.register('GET', '/api/auth/google', authController.startGoogleLogin);
   router.register('GET', '/api/auth/google/callback', authController.handleGoogleCallback);
+  router.register('POST', '/api/auth/mobile/exchange', authController.exchangeMobileCode);
   router.register('GET', '/api/auth/me', authController.getCurrentUser);
   router.register('POST', '/api/auth/logout', authController.logout);
 
@@ -351,6 +471,57 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     requireAuth(leetcodeController.deleteQuestion)
   );
 
+  router.register('GET', '/api/interview-questions', requireAuth(interviewBankController.list));
+  router.register(
+    'GET',
+    '/api/interview-questions/tags',
+    requireAuth(interviewBankController.listTags)
+  );
+  router.register(
+    'GET',
+    '/api/interview-questions/ai-status',
+    requireAuth(interviewBankController.aiStatus)
+  );
+  router.register(
+    'GET',
+    '/api/interview-questions/:id',
+    requireAuth(interviewBankController.getById)
+  );
+  router.register('POST', '/api/interview-questions', requireAuth(interviewBankController.create));
+  router.register(
+    'PATCH',
+    '/api/interview-questions/:id',
+    requireAuth(interviewBankController.update)
+  );
+  router.register(
+    'DELETE',
+    '/api/interview-questions/:id',
+    requireAuth(interviewBankController.remove)
+  );
+  router.register(
+    'POST',
+    '/api/interview-questions/:id/solution',
+    requireAuth(interviewBankController.generateSolution)
+  );
+
+  router.register('GET', '/api/hacker-news', requireAuth(hackerNewsController.getFeed));
+  router.register('POST', '/api/hacker-news/sync', requireAuth(hackerNewsController.sync));
+  router.register(
+    'GET',
+    '/api/hacker-news/email-preview',
+    requireAuth(hackerNewsController.emailPreview)
+  );
+  router.register(
+    'POST',
+    '/api/hacker-news/send-digest',
+    requireAuth(hackerNewsController.sendDigest)
+  );
+
+  router.register('GET', '/api/useful-links', requireAuth(usefulLinkController.list));
+  router.register('POST', '/api/useful-links', requireAuth(usefulLinkController.create));
+  router.register('PATCH', '/api/useful-links/:id', requireAuth(usefulLinkController.update));
+  router.register('DELETE', '/api/useful-links/:id', requireAuth(usefulLinkController.remove));
+
   const serveStatic = createStaticFileHandler(resolveWebDistDirectory(overrides.staticDir));
 
   const server = http.createServer(async (req, res) => {
@@ -385,7 +556,14 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     }
   });
 
+  const scheduler =
+    overrides.enableScheduler && pool !== null
+      ? new HackerNewsScheduler(runScheduledHackerNewsDigest)
+      : null;
+  scheduler?.start();
+
   server.on('close', () => {
+    scheduler?.stop();
     if (ownsPool && pool) {
       void pool.end();
     }
@@ -419,7 +597,7 @@ export function isServerEntrypoint(
 
 if (isServerEntrypoint(import.meta.url)) {
   const env = loadEnv();
-  const server = createAppServer();
+  const server = createAppServer({ env, enableScheduler: true });
   server.listen(env.port, () => {
     process.stdout.write(`JOBBOARD API listening on port ${env.port}\n`);
   });

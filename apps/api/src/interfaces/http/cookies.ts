@@ -71,10 +71,26 @@ export function appendSetCookie(res: ServerResponse, serializedCookie: string): 
   res.setHeader('Set-Cookie', serializedCookie);
 }
 
+export function extractBearerToken(req: IncomingMessage): string | null | undefined {
+  const header = req.headers.authorization;
+  if (header === undefined) {
+    return undefined;
+  }
+  const match = header.trim().match(/^Bearer\s+(\S+)$/i);
+  return match?.[1] ?? null;
+}
+
 export function extractVerifiedSessionId(
   req: IncomingMessage,
   cookieSigner: CookieSigner
 ): string | null {
+  const bearerToken = extractBearerToken(req);
+  if (bearerToken !== undefined) {
+    if (!bearerToken) {
+      return null;
+    }
+    return cookieSigner.verify(bearerToken);
+  }
   const cookies = parseCookies(req.headers.cookie);
   const signedCookie = cookies[SESSION_COOKIE_NAME];
   if (!signedCookie) {

@@ -11,6 +11,17 @@ export interface AuthSessionStateDto {
   user: AuthUserDto | null;
 }
 
+export interface MobileAuthExchangeInput {
+  code: string;
+  codeVerifier: string;
+}
+
+export interface MobileAuthExchangeResultDto {
+  token: string;
+  user: AuthUserDto;
+  expiresAt: string;
+}
+
 export interface HealthStatusDto {
   status: 'ok' | 'degraded';
   service: string;
