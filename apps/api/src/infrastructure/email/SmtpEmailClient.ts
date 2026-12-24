@@ -28,7 +28,8 @@ export interface SmtpSocketLike {
   write(data: string): boolean;
   end(): void;
   destroy(): void;
-  setTimeout(timeoutMs: number, callback: () => void): this;
+  resume(): this;
+  setTimeout(timeoutMs: number, callback?: () => void): this;
 }
 
 export type SmtpConnectFn = (config: SmtpConfig) => Promise<SmtpSocketLike>;
@@ -146,12 +147,14 @@ class SmtpSession {
       this.failPending(new Error('SMTP connection timed out.'));
       socket.destroy();
     });
+    socket.resume();
   }
 
   private detach(socket: SmtpSocketLike): void {
     socket.off('data', this.onData);
     socket.off('error', this.onError);
     socket.off('close', this.onClose);
+    socket.setTimeout(0);
   }
 
   private handleLine(line: string): void {

@@ -131,13 +131,22 @@ function createInMemoryHackerNewsRepo(): HackerNewsRepository {
 class FakeSmtpSocket extends EventEmitter implements SmtpSocketLike {
   readonly written: string[] = [];
   destroyed = false;
+  paused = true;
+  resumeCount = 0;
+  timeoutValues: number[] = [];
+  private readonly bufferedChunks: Buffer[] = [];
 
   constructor(private readonly onCommand: (data: string, socket: FakeSmtpSocket) => void) {
     super();
   }
 
   pushServerLine(line: string): void {
-    this.emit('data', Buffer.from(`${line}\r\n`, 'utf8'));
+    const chunk = Buffer.from(`${line}\r\n`, 'utf8');
+    if (this.paused) {
+      this.bufferedChunks.push(chunk);
+      return;
+    }
+    this.emit('data', chunk);
   }
 
   write(data: string): boolean {
@@ -154,7 +163,20 @@ class FakeSmtpSocket extends EventEmitter implements SmtpSocketLike {
     this.destroyed = true;
   }
 
-  setTimeout(_timeoutMs: number, _callback: () => void): this {
+  resume(): this {
+    this.paused = false;
+    this.resumeCount += 1;
+    while (this.bufferedChunks.length > 0 && !this.paused) {
+      const chunk = this.bufferedChunks.shift();
+      if (chunk) {
+        this.emit('data', chunk);
+      }
+    }
+    return this;
+  }
+
+  setTimeout(timeoutMs: number, _callback?: () => void): this {
+    this.timeoutValues.push(timeoutMs);
     return this;
   }
 }
@@ -385,6 +407,9 @@ test('SmtpEmailClient performs STARTTLS upgrade, AUTH LOGIN, and dot-stuffed del
     }
   };
 
+  let initialSocket: FakeSmtpSocket | null = null;
+  let upgradedSocket: FakeSmtpSocket | null = null;
+
   const client = new SmtpEmailClient(
     {
       host: 'smtp.example.com',
@@ -396,12 +421,15 @@ test('SmtpEmailClient performs STARTTLS upgrade, AUTH LOGIN, and dot-stuffed del
     },
     async () => {
       const socket = new FakeSmtpSocket(handleCommand);
-      setImmediate(() => socket.pushServerLine('220 smtp.example.com ESMTP'));
+      initialSocket = socket;
+      socket.pushServerLine('220 smtp.example.com ESMTP');
       return socket;
     },
     async () => {
       upgraded = true;
-      return new FakeSmtpSocket(handleCommand);
+      const socket = new FakeSmtpSocket(handleCommand);
+      upgradedSocket = socket;
+      return socket;
     }
   );
 
@@ -413,6 +441,9 @@ test('SmtpEmailClient performs STARTTLS upgrade, AUTH LOGIN, and dot-stuffed del
   });
 
   assert.equal(upgraded, true);
+  assert.equal((initialSocket as FakeSmtpSocket | null)?.resumeCount, 1);
+  assert.equal((initialSocket as FakeSmtpSocket | null)?.timeoutValues.includes(0), true);
+  assert.equal((upgradedSocket as FakeSmtpSocket | null)?.resumeCount, 1);
   assert.equal(commands.includes('STARTTLS'), true);
   assert.equal(commands.includes('AUTH LOGIN'), true);
   assert.equal(commands.includes('MAIL FROM:<user@example.com>'), true);
