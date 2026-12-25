@@ -419,7 +419,7 @@ export function LogApplicationPage({
               >
                 {APPLICATION_STATUSES.map((item) => (
                   <option key={item} value={item}>
-                    {item}
+                    {item.replaceAll('_', ' ')}
                   </option>
                 ))}
               </select>

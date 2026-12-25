@@ -741,7 +741,7 @@
   max-inline-size: calc(100dvw - 28px);
 }
 
-@container (width >= 700px) {
+@container (width >= 960px) {
   .lc-notes-cell {
     max-inline-size: 260px;
     overflow: hidden;

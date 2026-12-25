@@ -11,6 +11,8 @@ export interface HackerNewsStoryDto {
   commentsCount: number | null;
   commentsUrl: string;
   isNew: boolean;
+  isRead: boolean;
+  readAt: string | null;
   firstSeenAt: string;
   lastSeenAt: string;
   emailedAt: string | null;
@@ -22,11 +24,15 @@ export interface HackerNewsDigestStatusDto {
   recipientEmail: string;
   scheduleTime: string;
   scheduleTimezone: string;
+  syncIntervalMinutes: number;
+  emailLimit: number;
   lastSyncedAt: string | null;
   lastEmailedAt: string | null;
   newCount: number;
+  unreadCount: number;
   totalTracked: number;
   lastRunError: string | null;
+  lastSyncError: string | null;
 }
 
 export interface HackerNewsFeedResponseDto {
@@ -46,6 +52,7 @@ export interface HackerNewsEmailPreviewDto {
   html: string;
   text: string;
   storyCount: number;
+  remainingCount: number;
   scope: 'new' | 'frontPage';
   recipientEmail: string;
 }
@@ -55,5 +62,11 @@ export interface HackerNewsSendDigestResultDto {
   reason: 'sent' | 'no_new_stories' | 'not_configured';
   recipientEmail: string;
   sentCount: number;
+  remainingCount: number;
+  status: HackerNewsDigestStatusDto;
+}
+
+export interface HackerNewsReadUpdateResultDto {
+  updatedCount: number;
   status: HackerNewsDigestStatusDto;
 }

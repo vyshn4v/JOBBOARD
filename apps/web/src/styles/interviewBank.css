@@ -404,6 +404,7 @@ progress.ib-row-spinner:indeterminate {
 
 .ib-solution-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
 }
@@ -553,7 +554,7 @@ progress.ib-row-spinner:indeterminate {
   font-weight: 600;
 }
 
-@container (width >= 700px) {
+@container (width >= 960px) {
   .ib-question-btn {
     white-space: normal;
   }
@@ -561,6 +562,6 @@ progress.ib-row-spinner:indeterminate {
 
 @media (min-width: 901px) {
   .ib-status-panel {
-    margin-inline-start: 16px;
+    margin-inline: 16px;
   }
 }

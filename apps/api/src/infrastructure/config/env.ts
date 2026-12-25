@@ -28,6 +28,9 @@ export interface AppEnv {
   hnDigestHour?: number | undefined;
   hnDigestMinute?: number | undefined;
   hnDigestTimezone?: string | undefined;
+  hnSyncIntervalMinutes?: number | undefined;
+  hnSyncMaxPages?: number | undefined;
+  hnDigestEmailLimit?: number | undefined;
 }
 
 function parseBoundedInt(raw: string | undefined, fallback: number, min: number, max: number): number {
@@ -107,6 +110,9 @@ export function loadEnv(): AppEnv {
     hnDigestToEmail: process.env.HN_DIGEST_TO_EMAIL?.trim().toLowerCase() || allowedGoogleEmail,
     hnDigestHour: parseBoundedInt(process.env.HN_DIGEST_HOUR, 7, 0, 23),
     hnDigestMinute: parseBoundedInt(process.env.HN_DIGEST_MINUTE, 0, 0, 59),
-    hnDigestTimezone: resolveTimezone(process.env.HN_DIGEST_TIMEZONE, 'Asia/Kolkata')
+    hnDigestTimezone: resolveTimezone(process.env.HN_DIGEST_TIMEZONE, 'Asia/Kolkata'),
+    hnSyncIntervalMinutes: parseBoundedInt(process.env.HN_SYNC_INTERVAL_MINUTES, 30, 5, 1440),
+    hnSyncMaxPages: parseBoundedInt(process.env.HN_SYNC_MAX_PAGES, 3, 1, 10),
+    hnDigestEmailLimit: parseBoundedInt(process.env.HN_DIGEST_EMAIL_LIMIT, 30, 1, 100)
   };
 }

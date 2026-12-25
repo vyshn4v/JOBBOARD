@@ -132,12 +132,23 @@ code {
 
 .brand-lockup {
   display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  font-size: 1.15rem;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.12rem;
   letter-spacing: -0.025em;
   color: var(--navy);
   text-decoration: none;
+}
+
+.brand-logo-mark {
+  display: block;
+  flex-shrink: 0;
+}
+
+.brand-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
 }
 
 .brand-lockup:hover {
@@ -164,6 +175,9 @@ code {
 
 .menu-button {
   anchor-name: --menu-button;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 12px;
   border-radius: var(--radius);
   border: 1px solid var(--border-strong);
@@ -173,6 +187,16 @@ code {
   font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
+}
+
+.menu-button-icon {
+  flex-shrink: 0;
+  color: var(--slate);
+}
+
+.nav-item-icon {
+  flex-shrink: 0;
+  color: var(--slate);
 }
 
 .header-nav-list {
@@ -200,11 +224,16 @@ code {
 .header-nav-list .nav-link {
   display: inline-flex;
   align-items: center;
-  padding: 6px 8px;
+  gap: 8px;
+  padding: 7px 8px;
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--indigo);
   border-radius: var(--radius);
+}
+
+.header-nav-list .nav-link[aria-current="page"] .nav-item-icon {
+  color: var(--indigo);
 }
 
 .header-nav-list .nav-link:hover {
@@ -227,8 +256,109 @@ code {
 .header-actions {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 10px;
+}
+
+.nav-account {
+  position: relative;
+}
+
+.account-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  inline-size: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-tint);
+  color: var(--navy);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.account-trigger:hover {
+  border-color: var(--border-strong);
+}
+
+.account-chevron {
+  flex-shrink: 0;
+  color: var(--slate);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .account-chevron {
+    transition: transform 0.16s ease;
+  }
+}
+
+.account-trigger[aria-expanded="true"] .account-chevron {
+  transform: rotate(180deg);
+}
+
+.account-menu {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.account-menu-email {
+  padding: 6px 10px 8px;
+  margin-block-end: 4px;
+  border-block-end: 1px solid var(--border);
+}
+
+.account-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--navy);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.account-menu-icon {
+  flex-shrink: 0;
+  color: var(--slate);
+}
+
+.account-menu-signout .account-menu-icon {
+  color: var(--indigo);
+}
+
+.account-menu-item:hover:not(:disabled) {
+  background: var(--surface-tint);
+  text-decoration: none;
+}
+
+.account-menu-item:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.account-menu-signout {
+  color: var(--indigo);
+}
+
+.header-cta {
+  padding: 6px 12px;
+  font-size: 0.84rem;
 }
 
 @media (forced-colors: active) {
@@ -246,7 +376,7 @@ code {
   position: static;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   inline-size: 100%;
   max-inline-size: none;
   max-block-size: none;
@@ -254,6 +384,15 @@ code {
   padding: 0;
   border: 0;
   background: transparent;
+}
+
+.stripe-header.is-wide .header-nav-list .nav-link {
+  padding: 6px 6px;
+  font-size: 0.84rem;
+}
+
+.stripe-header.is-wide .nav-item-icon {
+  display: none;
 }
 
 .stripe-header.is-wide .nav-actions-item {
@@ -266,7 +405,42 @@ code {
 .stripe-header.is-wide .header-actions {
   flex-direction: row;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+}
+
+.stripe-header.is-wide .account-trigger {
+  inline-size: auto;
+}
+
+.stripe-header.is-wide .account-menu[popover] {
+  position: absolute;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block, flip-inline;
+  inset: auto;
+  height: auto;
+  inline-size: max-content;
+  min-inline-size: 13.5rem;
+  max-inline-size: calc(100dvw - 2rem);
+  margin: 0;
+  margin-block-start: 0.5rem;
+  overflow: visible;
+  box-shadow: 0 10px 24px rgba(6, 27, 49, 0.12);
+}
+
+.stripe-header.is-wide .account-menu:not(:is(:popover-open, .\:popover-open)) {
+  display: none;
+}
+
+.stripe-header.is-wide .account-menu:is(:popover-open, .\:popover-open) {
+  display: grid;
+  gap: 2px;
+}
+
+@supports not (position-area: block-end) {
+  .stripe-header.is-wide .account-menu[popover] {
+    position: fixed;
+    margin: 0;
+  }
 }
 
 .stripe-header.is-wide .header-nav-list::backdrop {
@@ -303,9 +477,10 @@ code {
 }
 
 .account-email {
+  display: block;
   font-size: 0.82rem;
   color: var(--muted);
-  max-inline-size: 170px;
+  max-inline-size: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -317,9 +492,9 @@ code {
 .hero-strip {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 14px 20px;
   padding-block: 20px 18px;
   border-block-end: 1px solid var(--border);
 }
@@ -558,9 +733,10 @@ code {
 
 .detail-hero h1 {
   margin: 0;
-  font-size: 1.7rem;
+  font-size: clamp(1.3rem, 1.05rem + 1vw, 1.7rem);
   font-weight: 500;
   letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 
 .detail-sub {
@@ -577,6 +753,7 @@ code {
 }
 
 .status-editor .stripe-select {
+  flex: 1 1 170px;
   inline-size: auto;
   max-inline-size: 100%;
   min-inline-size: 150px;
@@ -707,8 +884,10 @@ code {
 
 .meta-strip div {
   display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 12px;
 }
 
 .meta-strip dt {
@@ -717,6 +896,9 @@ code {
 
 .meta-strip dd {
   margin: 0;
+  min-inline-size: 0;
+  text-align: end;
+  overflow-wrap: anywhere;
 }
 
 .alert-error {
@@ -883,7 +1065,8 @@ dialog::backdrop {
 
 @media (min-width: 520px) {
   .rail-form {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    align-items: start;
   }
 }
 
@@ -925,6 +1108,8 @@ dialog::backdrop {
     border-block-end: 0;
     position: sticky;
     inset-block-start: calc(64px + env(safe-area-inset-top, 0px));
+    max-block-size: calc(100dvh - 64px - env(safe-area-inset-top, 0px));
+    overflow-y: auto;
   }
 
   .rail-form {

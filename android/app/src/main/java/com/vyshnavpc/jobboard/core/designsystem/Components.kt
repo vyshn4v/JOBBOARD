@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -37,24 +39,40 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.vyshnavpc.jobboard.R
 import com.vyshnavpc.jobboard.domain.model.*
 
 @Composable
-fun BrandLockup(modifier: Modifier = Modifier) {
-    Text(
-        modifier = modifier,
-        text = buildAnnotatedString {
-            withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = JobboardTokens.Navy)) {
-                append("jobboard ")
-            }
-            withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = JobboardTokens.Slate)) {
-                append("tracker")
-            }
-        },
-        fontSize = 18.sp,
-        letterSpacing = (-0.45).sp,
-        maxLines = 1
+fun BrandLogoMark(size: Dp = 24.dp, modifier: Modifier = Modifier) {
+    Image(
+        painter = painterResource(id = R.drawable.ic_brand_mark),
+        contentDescription = null,
+        modifier = modifier.size(size)
     )
+}
+
+@Composable
+fun BrandLockup(modifier: Modifier = Modifier, iconSize: Dp = 24.dp) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        BrandLogoMark(size = iconSize)
+        Text(
+            text = buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = JobboardTokens.Navy)) {
+                    append("jobboard ")
+                }
+                withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = JobboardTokens.Slate)) {
+                    append("tracker")
+                }
+            },
+            fontSize = 17.sp,
+            letterSpacing = (-0.42).sp,
+            maxLines = 1
+        )
+    }
 }
 
 @Composable

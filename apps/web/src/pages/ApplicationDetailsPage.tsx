@@ -347,7 +347,7 @@ export function ApplicationDetailsPage({
           >
             {APPLICATION_STATUSES.map((status) => (
               <option key={status} value={status}>
-                {status}
+                {status.replaceAll('_', ' ')}
               </option>
             ))}
           </select>

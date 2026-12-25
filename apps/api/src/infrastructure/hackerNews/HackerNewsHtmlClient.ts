@@ -4,7 +4,10 @@ import {
   HN_NEWEST_URL,
   sanitizeHttpUrl
 } from '../../application/useCases/hackerNews/hackerNewsEmailTemplate.js';
-import type { ParsedHackerNewsStory } from '../../domain/entities/HackerNews.js';
+import type {
+  HackerNewsPageResult,
+  ParsedHackerNewsStory
+} from '../../domain/entities/HackerNews.js';
 import { DomainError } from '../../domain/errors/DomainError.js';
 import type { HackerNewsFeedPort } from '../../domain/services/HackerNewsFeedPort.js';
 
@@ -162,13 +165,63 @@ export function parseHackerNewsFrontPageHtml(html: string): ParsedHackerNewsStor
   return stories;
 }
 
+export function parseHackerNewsNextPageUrl(html: string): string | null {
+  const anchorPattern = /<a\b([^>]*\bclass=(?:"[^"]*\bmorelink\b[^"]*"|'[^']*\bmorelink\b[^']*')[^>]*)>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = anchorPattern.exec(html)) !== null) {
+    const attrs = match[1] ?? '';
+    const hrefMatch = attrs.match(/\bhref=(?:"([^"]+)"|'([^']+)')/i);
+    const rawHref = hrefMatch?.[1] ?? hrefMatch?.[2];
+    if (!rawHref) {
+      continue;
+    }
+    const decodedHref = decodeHtmlEntities(rawHref).trim();
+    try {
+      const resolved = new URL(decodedHref, `${HN_BASE_URL}/`);
+      if (
+        resolved.protocol === 'https:' &&
+        resolved.origin === HN_BASE_URL &&
+        resolved.pathname === '/newest' &&
+        resolved.searchParams.has('next')
+      ) {
+        return resolved.toString();
+      }
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+function validateNewestPageUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (
+      parsed.protocol === 'https:' &&
+      parsed.origin === HN_BASE_URL &&
+      parsed.pathname === '/newest'
+    ) {
+      return parsed.toString();
+    }
+  } catch {
+    throw new DomainError('VALIDATION', 'Invalid Hacker News pagination URL.');
+  }
+  throw new DomainError('VALIDATION', 'Invalid Hacker News pagination URL.');
+}
+
 export class HackerNewsHtmlClient implements HackerNewsFeedPort {
   constructor(private readonly fetchFn: typeof fetch = globalThis.fetch) {}
 
   async fetchFrontPage(): Promise<ParsedHackerNewsStory[]> {
+    const page = await this.fetchNewestPage(HN_NEWEST_URL);
+    return page.stories;
+  }
+
+  async fetchNewestPage(url: string = HN_NEWEST_URL): Promise<HackerNewsPageResult> {
+    const targetUrl = validateNewestPageUrl(url);
     let response: Response;
     try {
-      response = await this.fetchFn(HN_NEWEST_URL, {
+      response = await this.fetchFn(targetUrl, {
         method: 'GET',
         headers: {
           Accept: 'text/html,application/xhtml+xml',
@@ -188,6 +241,9 @@ export class HackerNewsHtmlClient implements HackerNewsFeedPort {
     }
 
     const html = await response.text();
-    return parseHackerNewsFrontPageHtml(html);
+    return {
+      stories: parseHackerNewsFrontPageHtml(html),
+      nextPageUrl: parseHackerNewsNextPageUrl(html)
+    };
   }
 }

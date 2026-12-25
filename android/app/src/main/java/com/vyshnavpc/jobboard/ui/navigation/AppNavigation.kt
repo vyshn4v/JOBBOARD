@@ -112,7 +112,7 @@ fun JobboardNavShell(
                                 color = JobboardTokens.Muted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 120.dp)
+                                modifier = Modifier.widthIn(max = 104.dp)
                             )
                             StripePrimaryButton(
                                 text = "+ Log",

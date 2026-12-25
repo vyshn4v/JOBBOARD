@@ -194,4 +194,13 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   assert.match(takeHomeSql, /TAKE_HOME_ASSIGNMENT/);
   assert.match(takeHomeSql, /job_applications_status_chk/);
   assert.equal(forbiddenCommentPattern.test(takeHomeSql), false);
+
+  const hnUnreadMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/012_hacker_news_unread_tracking.sql'
+  );
+  const hnUnreadSql = fs.readFileSync(hnUnreadMigrationPath, 'utf8');
+  assert.match(hnUnreadSql, /ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ/);
+  assert.match(hnUnreadSql, /ADD COLUMN IF NOT EXISTS last_sync_error TEXT/);
+  assert.equal(forbiddenCommentPattern.test(hnUnreadSql), false);
 });

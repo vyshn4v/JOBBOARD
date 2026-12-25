@@ -1,6 +1,8 @@
 import type {
   GetHackerNewsEmailPreviewUseCase,
   GetHackerNewsFeedUseCase,
+  MarkHackerNewsReadUseCase,
+  MarkHackerNewsUnreadUseCase,
   SendHackerNewsDigestUseCase,
   SyncHackerNewsUseCase
 } from '../../../application/useCases/hackerNews/HackerNewsUseCases.js';
@@ -13,6 +15,8 @@ export interface HackerNewsControllerDependencies {
   syncFeed: SyncHackerNewsUseCase;
   previewEmail: GetHackerNewsEmailPreviewUseCase;
   sendDigest: SendHackerNewsDigestUseCase;
+  markRead: MarkHackerNewsReadUseCase;
+  markUnread: MarkHackerNewsUnreadUseCase;
 }
 
 export interface HackerNewsController {
@@ -20,10 +24,17 @@ export interface HackerNewsController {
   sync: RouteHandler;
   emailPreview: RouteHandler;
   sendDigest: RouteHandler;
+  markRead: RouteHandler;
+  markUnread: RouteHandler;
 }
 
 interface SendDigestRequestBody {
   force?: boolean | undefined;
+}
+
+interface MarkReadRequestBody {
+  hnIds?: string[] | undefined;
+  markAll?: boolean | undefined;
 }
 
 export function createHackerNewsController(
@@ -60,6 +71,22 @@ export function createHackerNewsController(
         syncFirst: true,
         force: body.force === true
       });
+      sendJson(ctx.res, 200, result);
+    },
+
+    async markRead(ctx) {
+      requireAuthContext(ctx);
+      const body = await readJsonBody<MarkReadRequestBody>(ctx.req);
+      const result = await deps.markRead.execute({
+        hnIds: body.hnIds,
+        markAll: body.markAll
+      });
+      sendJson(ctx.res, 200, result);
+    },
+
+    async markUnread(ctx) {
+      requireAuthContext(ctx);
+      const result = await deps.markUnread.execute(ctx.params.hnId ?? '');
       sendJson(ctx.res, 200, result);
     }
   };

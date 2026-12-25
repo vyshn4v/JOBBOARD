@@ -302,7 +302,7 @@ export function ArchivePage({
                     <option value="ALL">Status: All</option>
                     {APPLICATION_STATUSES.map((status) => (
                       <option key={status} value={status}>
-                        {status}
+                        {status.replaceAll('_', ' ')}
                       </option>
                     ))}
                   </select>

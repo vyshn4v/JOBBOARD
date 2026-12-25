@@ -4,12 +4,14 @@ import test from 'node:test';
 import type {
   HackerNewsEmailPreviewDto,
   HackerNewsFeedResponseDto,
+  HackerNewsReadUpdateResultDto,
   HackerNewsSendDigestResultDto,
   HackerNewsSyncResultDto
 } from '@jobboard/shared';
 import {
   getLocalDateTimeParts,
   RunScheduledHackerNewsDigestUseCase,
+  RunScheduledHackerNewsSyncUseCase,
   SendHackerNewsDigestUseCase,
   SyncHackerNewsUseCase,
   type HackerNewsScheduleConfig
@@ -38,8 +40,10 @@ import {
 } from '../src/infrastructure/email/SmtpEmailClient.js';
 import {
   HackerNewsHtmlClient,
-  parseHackerNewsFrontPageHtml
+  parseHackerNewsFrontPageHtml,
+  parseHackerNewsNextPageUrl
 } from '../src/infrastructure/hackerNews/HackerNewsHtmlClient.js';
+import { HackerNewsScheduler } from '../src/infrastructure/hackerNews/HackerNewsScheduler.js';
 import { AesGcmCipher } from '../src/infrastructure/security/AesGcmCipher.js';
 import { CookieSigner } from '../src/infrastructure/security/CookieSigner.js';
 import { createAppServer } from '../src/interfaces/http/server.js';
@@ -50,26 +54,43 @@ function createInMemoryHackerNewsRepo(): HackerNewsRepository {
   let lastEmailedAt: Date | null = null;
   let lastDigestDate: string | null = null;
   let lastRunError: string | null = null;
+  let lastSyncError: string | null = null;
+
+  const sortStories = (items: HackerNewsStory[]) =>
+    items.sort((a, b) => {
+      const aTime = a.postedAt ? a.postedAt.getTime() : 0;
+      const bTime = b.postedAt ? b.postedAt.getTime() : 0;
+      return bTime - aTime || b.firstSeenAt.getTime() - a.firstSeenAt.getTime() || a.rank - b.rank;
+    });
 
   return {
-    async getFrontPage() {
-      return Array.from(stories.values())
-        .filter((story) => story.onFrontPage)
-        .sort((a, b) => a.rank - b.rank);
+    async getFrontPage(limit = 300) {
+      return sortStories(Array.from(stories.values())).slice(0, limit);
     },
-    async getPendingDigestStories() {
-      return Array.from(stories.values())
-        .filter((story) => story.onFrontPage && story.emailedAt === null)
-        .sort((a, b) => a.rank - b.rank);
+    async getPendingDigestStories(limit) {
+      return sortStories(
+        Array.from(stories.values()).filter((story) => story.emailedAt === null)
+      ).slice(0, limit);
     },
-    async replaceFrontPage(incoming: ParsedHackerNewsStory[], syncedAt: Date) {
-      for (const story of stories.values()) {
-        story.onFrontPage = false;
+    async findExistingIds(hnIds: string[]) {
+      return new Set(hnIds.filter((id) => stories.has(id)));
+    },
+    async upsertStories(
+      incoming: ParsedHackerNewsStory[],
+      syncedAt: Date,
+      replaceFrontPageFlags: boolean
+    ) {
+      if (replaceFrontPageFlags) {
+        for (const story of stories.values()) {
+          story.onFrontPage = false;
+        }
       }
       for (const item of incoming) {
         const existing = stories.get(item.hnId);
         if (existing) {
-          existing.rank = item.rank;
+          if (replaceFrontPageFlags) {
+            existing.rank = item.rank;
+          }
           existing.title = item.title;
           existing.url = item.url;
           existing.domain = item.domain;
@@ -78,19 +99,22 @@ function createInMemoryHackerNewsRepo(): HackerNewsRepository {
           existing.postedAt = item.postedAt ?? existing.postedAt;
           existing.ageText = item.ageText;
           existing.commentsCount = item.commentsCount;
-          existing.onFrontPage = true;
+          existing.onFrontPage = replaceFrontPageFlags || existing.onFrontPage;
           existing.lastSeenAt = syncedAt;
         } else {
           stories.set(item.hnId, {
             ...item,
-            onFrontPage: true,
+            onFrontPage: replaceFrontPageFlags,
             firstSeenAt: syncedAt,
             lastSeenAt: syncedAt,
-            emailedAt: null
+            emailedAt: null,
+            readAt: null
           });
         }
       }
-      lastSyncedAt = syncedAt;
+      if (replaceFrontPageFlags) {
+        lastSyncedAt = syncedAt;
+      }
     },
     async markStoriesEmailed(hnIds: string[], emailedAt: Date) {
       for (const hnId of hnIds) {
@@ -100,6 +124,35 @@ function createInMemoryHackerNewsRepo(): HackerNewsRepository {
         }
       }
     },
+    async markStoriesRead(hnIds: string[], readAt: Date) {
+      let count = 0;
+      for (const hnId of hnIds) {
+        const story = stories.get(hnId);
+        if (story && story.readAt === null) {
+          story.readAt = readAt;
+          count += 1;
+        }
+      }
+      return count;
+    },
+    async markStoryUnread(hnId: string) {
+      const story = stories.get(hnId);
+      if (story && story.readAt !== null) {
+        story.readAt = null;
+        return 1;
+      }
+      return 0;
+    },
+    async markAllRead(readAt: Date) {
+      let count = 0;
+      for (const story of stories.values()) {
+        if (story.readAt === null) {
+          story.readAt = readAt;
+          count += 1;
+        }
+      }
+      return count;
+    },
     async getDigestState(): Promise<HackerNewsDigestState> {
       const all = Array.from(stories.values());
       return {
@@ -107,7 +160,9 @@ function createInMemoryHackerNewsRepo(): HackerNewsRepository {
         lastEmailedAt,
         lastDigestDate,
         lastRunError,
-        newCount: all.filter((story) => story.onFrontPage && story.emailedAt === null).length,
+        lastSyncError,
+        newCount: all.filter((story) => story.emailedAt === null).length,
+        unreadCount: all.filter((story) => story.readAt === null).length,
         totalTracked: all.length
       };
     },
@@ -123,6 +178,9 @@ function createInMemoryHackerNewsRepo(): HackerNewsRepository {
       }
       if (patch.lastRunError !== undefined) {
         lastRunError = patch.lastRunError;
+      }
+      if (patch.lastSyncError !== undefined) {
+        lastSyncError = patch.lastSyncError;
       }
     }
   };
@@ -233,9 +291,22 @@ test('HackerNewsHtmlClient fetches https://news.ycombinator.com/newest', async (
   assert.equal(requestedUrl, 'https://news.ycombinator.com/newest');
   assert.equal(stories.length, 1);
   assert.equal(stories[0]?.title, 'Newest item');
+
+  assert.equal(
+    parseHackerNewsNextPageUrl(
+      "<a href='newest?next=51035645&amp;n=31' class='morelink' rel='next'>More</a>"
+    ),
+    'https://news.ycombinator.com/newest?next=51035645&n=31'
+  );
+  assert.equal(
+    parseHackerNewsNextPageUrl(
+      '<a class="morelink" href="https://evil.example/newest?next=1&amp;n=31">More</a>'
+    ),
+    null
+  );
 });
 
-test('renderHackerNewsEmail keeps classic HN styling and escapes untrusted HTML', () => {
+test('renderHackerNewsEmail keeps classic HN styling, escapes untrusted HTML, and links remaining stories', () => {
   const now = new Date('2026-12-22T01:30:00.000Z');
   const rendered = renderHackerNewsEmail(
     [
@@ -253,12 +324,20 @@ test('renderHackerNewsEmail keeps classic HN styling and escapes untrusted HTML'
         onFrontPage: true,
         firstSeenAt: now,
         lastSeenAt: now,
-        emailedAt: null
+        emailedAt: null,
+        readAt: null
       }
     ],
     '22 Dec 2026',
-    'new'
+    'new',
+    {
+      remainingCount: 14,
+      portalUrl: 'https://jobboard.vyshnavpc.com/hacker-news'
+    }
   );
+  assert.match(rendered.html, /View 14 more stories in JOBBOARD/);
+  assert.match(rendered.html, /https:\/\/jobboard\.vyshnavpc\.com\/hacker-news/);
+  assert.match(rendered.text, /View 14 more stories in JOBBOARD: https:\/\/jobboard\.vyshnavpc\.com\/hacker-news/);
 
   assert.match(rendered.subject, /Hacker News \(22 Dec 2026\) - 1 story \(new\)/);
   assert.match(rendered.html, /#f6f6ef/);
@@ -301,7 +380,8 @@ test('RunScheduledHackerNewsDigestUseCase sends once per morning only when new s
     }
   ];
   const feed: HackerNewsFeedPort = {
-    fetchFrontPage: async () => currentStories
+    fetchFrontPage: async () => currentStories,
+    fetchNewestPage: async () => ({ stories: currentStories, nextPageUrl: null })
   };
   const sentEmails: EmailMessage[] = [];
   let configured = false;
@@ -364,6 +444,131 @@ test('RunScheduledHackerNewsDigestUseCase sends once per morning only when new s
   assert.equal(sentEmails.length, 2);
   assert.match(sentEmails[1]?.text ?? '', /Second Story/);
   assert.equal((sentEmails[1]?.text ?? '').includes('First Story'), false);
+});
+
+test('SyncHackerNewsUseCase paginates until seen ID or maxSyncPages and SendHackerNewsDigestUseCase caps email size', async () => {
+  const repo = createInMemoryHackerNewsRepo();
+  const requestedUrls: string[] = [];
+  const makeStory = (hnId: string, rank: number, minutesAgo: number): ParsedHackerNewsStory => ({
+    hnId,
+    rank,
+    title: `Story ${hnId}`,
+    url: `https://example.com/${hnId}`,
+    domain: 'example.com',
+    points: 10,
+    author: 'alice',
+    postedAt: new Date(Date.UTC(2026, 11, 24, 1, 0) - minutesAgo * 60_000),
+    ageText: `${minutesAgo} minutes ago`,
+    commentsCount: 1
+  });
+
+  const pages = new Map<string, { stories: ParsedHackerNewsStory[]; nextPageUrl: string | null }>([
+    [
+      'https://news.ycombinator.com/newest',
+      {
+        stories: [makeStory('30', 1, 1), makeStory('29', 2, 2)],
+        nextPageUrl: 'https://news.ycombinator.com/newest?next=29&n=3'
+      }
+    ],
+    [
+      'https://news.ycombinator.com/newest?next=29&n=3',
+      {
+        stories: [makeStory('28', 3, 3), makeStory('27', 4, 4)],
+        nextPageUrl: 'https://news.ycombinator.com/newest?next=27&n=5'
+      }
+    ],
+    [
+      'https://news.ycombinator.com/newest?next=27&n=5',
+      {
+        stories: [makeStory('26', 5, 5)],
+        nextPageUrl: null
+      }
+    ]
+  ]);
+
+  const feed: HackerNewsFeedPort = {
+    fetchFrontPage: async () => pages.get('https://news.ycombinator.com/newest')?.stories ?? [],
+    fetchNewestPage: async (url = 'https://news.ycombinator.com/newest') => {
+      requestedUrls.push(url);
+      return pages.get(url) ?? { stories: [], nextPageUrl: null };
+    }
+  };
+  const sentEmails: EmailMessage[] = [];
+  const emailSender: EmailSenderPort = {
+    isConfigured: () => true,
+    sendEmail: async (message) => {
+      sentEmails.push(message);
+    }
+  };
+  const config: HackerNewsScheduleConfig = {
+    digestEnabled: true,
+    recipientEmail: 'vyshnavpcnaravoor@gmail.com',
+    hour: 7,
+    minute: 0,
+    timeZone: 'Asia/Kolkata',
+    syncIntervalMinutes: 30,
+    maxSyncPages: 2,
+    emailLimit: 2,
+    portalUrl: 'https://jobboard.vyshnavpc.com/hacker-news'
+  };
+
+  let clock = new Date('2026-12-24T01:30:00.000Z');
+  const syncUseCase = new SyncHackerNewsUseCase(
+    repo,
+    feed,
+    emailSender,
+    config,
+    () => clock,
+    async () => undefined,
+    0
+  );
+  const firstSync = await syncUseCase.execute();
+  assert.deepEqual(requestedUrls, [
+    'https://news.ycombinator.com/newest',
+    'https://news.ycombinator.com/newest?next=29&n=3'
+  ]);
+  assert.equal(firstSync.fetchedCount, 4);
+  assert.equal(firstSync.status.unreadCount, 4);
+
+  requestedUrls.length = 0;
+  await repo.upsertStories([makeStory('28', 3, 3)], clock, false);
+  await syncUseCase.execute();
+  assert.deepEqual(requestedUrls, ['https://news.ycombinator.com/newest']);
+
+  const sendUseCase = new SendHackerNewsDigestUseCase(repo, syncUseCase, emailSender, config, () => clock);
+  const digest = await sendUseCase.execute({ syncFirst: false, force: false });
+  assert.equal(digest.sent, true);
+  assert.equal(digest.sentCount, 2);
+  assert.equal(digest.remainingCount, 2);
+  assert.match(sentEmails[0]?.html ?? '', /View 2 more stories in JOBBOARD/);
+  assert.equal((await repo.getDigestState()).newCount, 2);
+
+  const failingEmailSender: EmailSenderPort = {
+    isConfigured: () => true,
+    sendEmail: async () => {
+      throw new Error('SMTP connection timed out.');
+    }
+  };
+  const failingSend = new SendHackerNewsDigestUseCase(
+    repo,
+    syncUseCase,
+    failingEmailSender,
+    config,
+    () => clock
+  );
+  const logs: string[] = [];
+  const scheduledSync = new RunScheduledHackerNewsSyncUseCase(repo, syncUseCase, config, () => clock);
+  const scheduledDigest = new RunScheduledHackerNewsDigestUseCase(repo, failingSend, config, () => clock);
+  const scheduler = new HackerNewsScheduler(scheduledDigest, scheduledSync, (line) => logs.push(line));
+
+  clock = new Date('2026-12-24T02:05:00.000Z');
+  requestedUrls.length = 0;
+  await scheduler.tick();
+  assert.equal(requestedUrls.length, 1);
+  assert.equal(logs.some((line) => line.includes('Hacker News sync status: synced')), true);
+  assert.equal(logs.some((line) => line.includes('Hacker News daily digest error: SMTP connection timed out.')), true);
+  assert.equal((await repo.getDigestState()).lastSyncError, null);
+  assert.equal((await repo.getDigestState()).lastRunError, 'SMTP connection timed out.');
 });
 
 test('SmtpEmailClient performs STARTTLS upgrade, AUTH LOGIN, and dot-stuffed delivery', async () => {
@@ -512,7 +717,24 @@ test('Hacker News HTTP endpoints enforce auth and support feed, sync, preview, a
         ageText: '1 hour ago',
         commentsCount: 4
       }
-    ]
+    ],
+    fetchNewestPage: async () => ({
+      stories: [
+        {
+          hnId: '999',
+          rank: 1,
+          title: 'HTTP Test Story',
+          url: 'https://news.ycombinator.com/item?id=999',
+          domain: null,
+          points: 100,
+          author: 'tester',
+          postedAt: new Date('2026-12-22T01:00:00.000Z'),
+          ageText: '1 hour ago',
+          commentsCount: 4
+        }
+      ],
+      nextPageUrl: null
+    })
   };
   const emailSender: EmailSenderPort = {
     isConfigured: () => true,
@@ -576,8 +798,41 @@ test('Hacker News HTTP endpoints enforce auth and support feed, sync, preview, a
     const feedBody = (await feedRes.json()) as HackerNewsFeedResponseDto;
     assert.equal(feedBody.stories[0]?.title, 'HTTP Test Story');
     assert.equal(feedBody.stories[0]?.isNew, true);
+    assert.equal(feedBody.stories[0]?.isRead, false);
+    assert.equal(feedBody.status.unreadCount, 1);
+    assert.equal(feedBody.status.syncIntervalMinutes, 30);
+    assert.equal(feedBody.status.emailLimit, 30);
     assert.equal(feedBody.status.scheduleTime, '07:00');
     assert.equal(feedBody.status.scheduleTimezone, 'Asia/Kolkata');
+
+    const readRes = await fetch(`${baseUrl}/api/hacker-news/read`, {
+      method: 'POST',
+      headers: { Cookie: cookieHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hnIds: ['999'] })
+    });
+    assert.equal(readRes.status, 200);
+    const readBody = (await readRes.json()) as HackerNewsReadUpdateResultDto;
+    assert.equal(readBody.updatedCount, 1);
+    assert.equal(readBody.status.unreadCount, 0);
+
+    const unreadRes = await fetch(`${baseUrl}/api/hacker-news/999/unread`, {
+      method: 'POST',
+      headers: { Cookie: cookieHeader }
+    });
+    assert.equal(unreadRes.status, 200);
+    const unreadBody = (await unreadRes.json()) as HackerNewsReadUpdateResultDto;
+    assert.equal(unreadBody.updatedCount, 1);
+    assert.equal(unreadBody.status.unreadCount, 1);
+
+    const markAllRes = await fetch(`${baseUrl}/api/hacker-news/read`, {
+      method: 'POST',
+      headers: { Cookie: cookieHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markAll: true })
+    });
+    assert.equal(markAllRes.status, 200);
+    const markAllBody = (await markAllRes.json()) as HackerNewsReadUpdateResultDto;
+    assert.equal(markAllBody.updatedCount, 1);
+    assert.equal(markAllBody.status.unreadCount, 0);
 
     const previewRes = await fetch(`${baseUrl}/api/hacker-news/email-preview?scope=new`, {
       headers: { Cookie: cookieHeader }

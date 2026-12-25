@@ -1,6 +1,7 @@
 import type {
   HackerNewsEmailPreviewDto,
   HackerNewsFeedResponseDto,
+  HackerNewsReadUpdateResultDto,
   HackerNewsSendDigestResultDto,
   HackerNewsSyncResultDto
 } from '../types/index.js';
@@ -39,4 +40,25 @@ export function sendHackerNewsDigest(options?: {
     method: 'POST',
     body: { force: options?.force === true }
   });
+}
+
+export function markHackerNewsRead(input: {
+  hnIds?: string[];
+  markAll?: boolean;
+}): Promise<HackerNewsReadUpdateResultDto> {
+  return apiRequest<HackerNewsReadUpdateResultDto>('/api/hacker-news/read', {
+    method: 'POST',
+    body: input
+  });
+}
+
+export function markHackerNewsUnread(
+  hnId: string
+): Promise<HackerNewsReadUpdateResultDto> {
+  return apiRequest<HackerNewsReadUpdateResultDto>(
+    `/api/hacker-news/${encodeURIComponent(hnId)}/unread`,
+    {
+      method: 'POST'
+    }
+  );
 }

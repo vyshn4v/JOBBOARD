@@ -42,7 +42,7 @@ fun LockScreen(
                 modifier = Modifier.size(36.dp)
             )
             Spacer(Modifier.height(14.dp))
-            BrandLockup()
+            BrandLockup(iconSize = 28.dp)
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "App locked",

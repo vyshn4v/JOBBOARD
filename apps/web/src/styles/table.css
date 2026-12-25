@@ -360,8 +360,7 @@
 }
 
 .table-pagination-wrap {
-  padding-inline: 16px;
-  padding-block-end: 16px;
+  padding: 14px 0 16px;
 }
 
 .ul-parent-hint {
@@ -448,14 +447,49 @@
   .table-meta-bar {
     padding: 14px 20px;
   }
+}
 
+@media (min-width: 901px) {
+  .table-pagination-wrap {
+    padding: 14px 20px 16px;
+  }
+}
+
+@media (min-width: 1200px) {
   .table-wrapper {
     overflow: auto;
     max-block-size: min(640px, 74dvh);
   }
 }
 
-@container (width >= 700px) {
+@container (width >= 560px) and (width < 960px) {
+  .stripe-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+
+  .stripe-table tbody th,
+  .stripe-table tbody td.empty-cell,
+  .stripe-table tbody td:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .stripe-table tbody td {
+    min-inline-size: 0;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .stripe-table tbody td:last-child {
+    border-block-end: 0;
+  }
+
+  .stripe-table tbody tr.ul-sublink-row {
+    margin-inline-start: 20px;
+  }
+}
+
+@container (width >= 960px) {
   .stripe-table {
     display: table;
   }
@@ -486,7 +520,7 @@
   }
 
   .stripe-table thead th {
-    padding: 12px 8px;
+    padding: 12px 10px;
     text-align: start;
     font-size: 0.75rem;
     font-weight: 600;
@@ -496,14 +530,26 @@
     background: var(--bg);
   }
 
+  .stripe-table thead th:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 3;
+    padding-inline-start: 20px;
+  }
+
+  .stripe-table thead th:last-child {
+    padding-inline-end: 20px;
+  }
+
   .stripe-table tbody th,
   .stripe-table tbody td {
-    padding: 13px 8px;
+    padding: 13px 10px;
     border-block-end: 1px solid var(--border);
     overflow-wrap: normal;
   }
 
   .stripe-table tbody tr td:last-child {
+    padding-inline-end: 20px;
     border-block-end: 1px solid var(--border);
   }
 
@@ -511,6 +557,7 @@
     position: sticky;
     inset-inline-start: 0;
     z-index: 1;
+    padding-inline-start: 20px;
     background: var(--bg);
     border-radius: 0;
   }
@@ -527,7 +574,7 @@
   }
 
   .slate-link {
-    max-inline-size: 140px;
+    max-inline-size: 160px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -553,7 +600,7 @@
 
   .stripe-table tbody tr.ul-sublink-row th {
     display: table-cell;
-    padding-inline-start: 28px;
+    padding-inline-start: 36px;
     box-shadow: inset 3px 0 0 var(--indigo);
   }
 

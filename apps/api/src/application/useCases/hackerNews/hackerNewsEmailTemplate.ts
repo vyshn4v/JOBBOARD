@@ -100,14 +100,38 @@ export interface RenderedHackerNewsEmail {
   text: string;
 }
 
+export interface HackerNewsEmailOptions {
+  remainingCount?: number | undefined;
+  portalUrl?: string | undefined;
+}
+
 export function renderHackerNewsEmail(
   stories: HackerNewsStory[],
   dateLabel: string,
-  scope: 'new' | 'frontPage'
+  scope: 'new' | 'frontPage',
+  options?: HackerNewsEmailOptions
 ): RenderedHackerNewsEmail {
   const countLabel = stories.length === 1 ? '1 story' : `${stories.length} stories`;
   const headingSuffix = scope === 'new' ? 'new' : 'newest';
   const subject = `Hacker News (${dateLabel}) - ${countLabel} (${headingSuffix})`;
+  const remainingCount = Math.max(0, options?.remainingCount ?? 0);
+  const hasPortalUrl = Boolean(options?.portalUrl);
+  const portalUrl = sanitizeHttpUrl(options?.portalUrl ?? HN_NEWEST_URL, HN_NEWEST_URL);
+  const safePortalUrl = escapeHtml(portalUrl);
+  const moreStoriesLabel = remainingCount === 1 ? '1 more story' : `${remainingCount} more stories`;
+  const moreCtaHtml =
+    remainingCount > 0
+      ? [
+          '<tr>',
+          '<td style="padding:4px 8px 8px 8px;text-align:center;">',
+          `<a href="${safePortalUrl}" style="display:inline-block;padding:6px 14px;background-color:#ff6600;color:#ffffff;font-family:Verdana,Geneva,sans-serif;font-size:9pt;font-weight:bold;text-decoration:none;border-radius:3px;">View ${escapeHtml(moreStoriesLabel)} in JOBBOARD &rarr;</a>`,
+          '</td>',
+          '</tr>'
+        ].join('\n')
+      : '';
+  const footerPortalHtml = hasPortalUrl
+    ? ` &middot; <a href="${safePortalUrl}" style="color:#828282;text-decoration:underline;">Open in JOBBOARD</a>`
+    : '';
 
   const storyRowsHtml = stories
     .map((story, index) => {
@@ -175,6 +199,7 @@ export function renderHackerNewsEmail(
     '</table>',
     '</td>',
     '</tr>',
+    moreCtaHtml,
     '<tr style="height:10px;"><td></td></tr>',
     '<tr>',
     '<td style="padding:0 0 12px 0;">',
@@ -182,7 +207,7 @@ export function renderHackerNewsEmail(
     '<tr><td bgcolor="#ff6600" style="background-color:#ff6600;height:2px;font-size:0;line-height:0;">&nbsp;</td></tr>',
     '</table>',
     `<p style="margin:10px 0 0 0;text-align:center;font-family:Verdana,Geneva,sans-serif;font-size:8pt;color:#828282;">`,
-    `Sent by JOBBOARD daily digest &middot; <a href="${HN_NEWEST_URL}" style="color:#828282;text-decoration:underline;">news.ycombinator.com/newest</a>`,
+    `Sent by JOBBOARD daily digest${footerPortalHtml} &middot; <a href="${HN_NEWEST_URL}" style="color:#828282;text-decoration:underline;">news.ycombinator.com/newest</a>`,
     '</p>',
     '</td>',
     '</tr>',
@@ -212,6 +237,12 @@ export function renderHackerNewsEmail(
     textLines.push(`   ${commentsUrl}`);
     textLines.push('');
   });
+
+  if (remainingCount > 0) {
+    textLines.push(`View ${moreStoriesLabel} in JOBBOARD: ${portalUrl}`);
+  } else if (hasPortalUrl) {
+    textLines.push(`Open in JOBBOARD: ${portalUrl}`);
+  }
 
   return {
     subject,

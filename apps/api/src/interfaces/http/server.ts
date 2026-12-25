@@ -55,7 +55,10 @@ import {
 import {
   GetHackerNewsEmailPreviewUseCase,
   GetHackerNewsFeedUseCase,
+  MarkHackerNewsReadUseCase,
+  MarkHackerNewsUnreadUseCase,
   RunScheduledHackerNewsDigestUseCase,
+  RunScheduledHackerNewsSyncUseCase,
   SendHackerNewsDigestUseCase,
   SyncHackerNewsUseCase
 } from '../../application/useCases/hackerNews/HackerNewsUseCases.js';
@@ -237,7 +240,11 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     recipientEmail: env.hnDigestToEmail ?? env.allowedGoogleEmail,
     hour: env.hnDigestHour ?? 7,
     minute: env.hnDigestMinute ?? 0,
-    timeZone: env.hnDigestTimezone ?? 'Asia/Kolkata'
+    timeZone: env.hnDigestTimezone ?? 'Asia/Kolkata',
+    syncIntervalMinutes: env.hnSyncIntervalMinutes ?? 30,
+    maxSyncPages: env.hnSyncMaxPages ?? 3,
+    emailLimit: env.hnDigestEmailLimit ?? 30,
+    portalUrl: `${env.appOrigin.replace(/\/+$/, '')}/hacker-news`
   };
 
   const tokenCipher = new AesGcmCipher(env.sessionSecret);
@@ -363,6 +370,11 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     emailSender,
     hnScheduleConfig
   );
+  const runScheduledHackerNewsSync = new RunScheduledHackerNewsSyncUseCase(
+    hackerNewsRepo,
+    syncHackerNews,
+    hnScheduleConfig
+  );
   const sendHackerNewsDigest = new SendHackerNewsDigestUseCase(
     hackerNewsRepo,
     syncHackerNews,
@@ -378,7 +390,9 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     getFeed: new GetHackerNewsFeedUseCase(hackerNewsRepo, emailSender, hnScheduleConfig),
     syncFeed: syncHackerNews,
     previewEmail: new GetHackerNewsEmailPreviewUseCase(hackerNewsRepo, hnScheduleConfig),
-    sendDigest: sendHackerNewsDigest
+    sendDigest: sendHackerNewsDigest,
+    markRead: new MarkHackerNewsReadUseCase(hackerNewsRepo, emailSender, hnScheduleConfig),
+    markUnread: new MarkHackerNewsUnreadUseCase(hackerNewsRepo, emailSender, hnScheduleConfig)
   });
 
   const usefulLinkController = createUsefulLinkController({
@@ -516,6 +530,12 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     '/api/hacker-news/send-digest',
     requireAuth(hackerNewsController.sendDigest)
   );
+  router.register('POST', '/api/hacker-news/read', requireAuth(hackerNewsController.markRead));
+  router.register(
+    'POST',
+    '/api/hacker-news/:hnId/unread',
+    requireAuth(hackerNewsController.markUnread)
+  );
 
   router.register('GET', '/api/useful-links', requireAuth(usefulLinkController.list));
   router.register('POST', '/api/useful-links', requireAuth(usefulLinkController.create));
@@ -558,7 +578,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
 
   const scheduler =
     overrides.enableScheduler && pool !== null
-      ? new HackerNewsScheduler(runScheduledHackerNewsDigest)
+      ? new HackerNewsScheduler(runScheduledHackerNewsDigest, runScheduledHackerNewsSync)
       : null;
   scheduler?.start();
 

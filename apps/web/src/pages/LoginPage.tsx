@@ -1,3 +1,5 @@
+import { BrandLogoMark } from '../components/common/BrandLogo.js';
+
 interface LoginPageProps {
   authErrorCode: string | null;
 }
@@ -20,8 +22,11 @@ export function LoginPage({ authErrorCode }: LoginPageProps) {
     <section className="login-shell" aria-labelledby="login-heading">
       <div className="login-card">
         <div className="brand-lockup login-brand">
-          <span className="brand-strong">jobboard</span>
-          <span className="brand-light">tracker</span>
+          <BrandLogoMark size={34} />
+          <span className="brand-wordmark">
+            <span className="brand-strong">jobboard</span>{' '}
+            <span className="brand-light">tracker</span>
+          </span>
         </div>
 
         <h1 id="login-heading">

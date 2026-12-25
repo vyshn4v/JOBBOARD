@@ -2,6 +2,7 @@ import type {
   HackerNewsDigestStatusDto,
   HackerNewsEmailPreviewDto,
   HackerNewsFeedResponseDto,
+  HackerNewsReadUpdateResultDto,
   HackerNewsSendDigestResultDto,
   HackerNewsStoryDto,
   HackerNewsSyncResultDto
@@ -14,7 +15,11 @@ import { DomainError } from '../../../domain/errors/DomainError.js';
 import type { HackerNewsRepository } from '../../../domain/repositories/HackerNewsRepository.js';
 import type { EmailSenderPort } from '../../../domain/services/EmailSenderPort.js';
 import type { HackerNewsFeedPort } from '../../../domain/services/HackerNewsFeedPort.js';
-import { buildHackerNewsItemUrl, renderHackerNewsEmail } from './hackerNewsEmailTemplate.js';
+import {
+  buildHackerNewsItemUrl,
+  HN_NEWEST_URL,
+  renderHackerNewsEmail
+} from './hackerNewsEmailTemplate.js';
 
 export interface HackerNewsScheduleConfig {
   digestEnabled: boolean;
@@ -22,6 +27,10 @@ export interface HackerNewsScheduleConfig {
   hour: number;
   minute: number;
   timeZone: string;
+  syncIntervalMinutes?: number | undefined;
+  maxSyncPages?: number | undefined;
+  emailLimit?: number | undefined;
+  portalUrl?: string | undefined;
 }
 
 export interface LocalDateTimeParts {
@@ -31,8 +40,27 @@ export interface LocalDateTimeParts {
   displayDate: string;
 }
 
+const DEFAULT_SYNC_INTERVAL_MINUTES = 30;
+const DEFAULT_MAX_SYNC_PAGES = 3;
+const DEFAULT_EMAIL_LIMIT = 30;
+const DEFAULT_PAGE_DELAY_MS = 250;
+const MAX_READ_BATCH_SIZE = 300;
+const HN_ID_PATTERN = /^\d+$/;
+
 function padTwo(value: number): string {
   return String(value).padStart(2, '0');
+}
+
+function getSyncIntervalMinutes(config: HackerNewsScheduleConfig): number {
+  return Math.max(5, config.syncIntervalMinutes ?? DEFAULT_SYNC_INTERVAL_MINUTES);
+}
+
+function getMaxSyncPages(config: HackerNewsScheduleConfig): number {
+  return Math.max(1, config.maxSyncPages ?? DEFAULT_MAX_SYNC_PAGES);
+}
+
+function getEmailLimit(config: HackerNewsScheduleConfig): number {
+  return Math.max(1, config.emailLimit ?? DEFAULT_EMAIL_LIMIT);
 }
 
 export function formatScheduleTime(hour: number, minute: number): string {
@@ -90,6 +118,8 @@ function mapStoryToDto(story: HackerNewsStory): HackerNewsStoryDto {
     commentsCount: story.commentsCount,
     commentsUrl: buildHackerNewsItemUrl(story.hnId),
     isNew: story.emailedAt === null,
+    isRead: story.readAt !== null,
+    readAt: story.readAt ? story.readAt.toISOString() : null,
     firstSeenAt: story.firstSeenAt.toISOString(),
     lastSeenAt: story.lastSeenAt.toISOString(),
     emailedAt: story.emailedAt ? story.emailedAt.toISOString() : null
@@ -107,12 +137,26 @@ function mapStatusToDto(
     recipientEmail: config.recipientEmail,
     scheduleTime: formatScheduleTime(config.hour, config.minute),
     scheduleTimezone: config.timeZone,
+    syncIntervalMinutes: getSyncIntervalMinutes(config),
+    emailLimit: getEmailLimit(config),
     lastSyncedAt: state.lastSyncedAt ? state.lastSyncedAt.toISOString() : null,
     lastEmailedAt: state.lastEmailedAt ? state.lastEmailedAt.toISOString() : null,
     newCount: state.newCount,
+    unreadCount: state.unreadCount,
     totalTracked: state.totalTracked,
-    lastRunError: state.lastRunError
+    lastRunError: state.lastRunError,
+    lastSyncError: state.lastSyncError
   };
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  if (ms <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref();
+  });
 }
 
 export class GetHackerNewsFeedUseCase {
@@ -141,16 +185,59 @@ export class SyncHackerNewsUseCase {
     private readonly feedClient: HackerNewsFeedPort,
     private readonly emailSender: EmailSenderPort,
     private readonly config: HackerNewsScheduleConfig,
-    private readonly nowFn: () => Date = () => new Date()
+    private readonly nowFn: () => Date = () => new Date(),
+    private readonly sleepFn: (ms: number) => Promise<void> = defaultSleep,
+    private readonly pageDelayMs: number = DEFAULT_PAGE_DELAY_MS
   ) {}
 
   async execute(): Promise<HackerNewsSyncResultDto> {
-    const fetched = await this.feedClient.fetchFrontPage();
-    if (fetched.length === 0) {
-      throw new DomainError('EXTERNAL_SERVICE', 'Hacker News returned no newest stories.');
-    }
+    const maxPages = getMaxSyncPages(this.config);
+    const syncedAt = this.nowFn();
+    const visitedUrls = new Set<string>();
+    let currentUrl: string | null = HN_NEWEST_URL;
+    let fetchedCount = 0;
 
-    await this.repository.replaceFrontPage(fetched, this.nowFn());
+    try {
+      for (let pageIndex = 0; pageIndex < maxPages && currentUrl !== null; pageIndex += 1) {
+        if (visitedUrls.has(currentUrl)) {
+          break;
+        }
+        visitedUrls.add(currentUrl);
+
+        if (pageIndex > 0) {
+          await this.sleepFn(this.pageDelayMs);
+        }
+
+        const page = await this.feedClient.fetchNewestPage(currentUrl);
+        if (pageIndex === 0 && page.stories.length === 0) {
+          throw new DomainError('EXTERNAL_SERVICE', 'Hacker News returned no newest stories.');
+        }
+        if (page.stories.length === 0) {
+          break;
+        }
+
+        const existingIds = await this.repository.findExistingIds(
+          page.stories.map((story) => story.hnId)
+        );
+        await this.repository.upsertStories(page.stories, syncedAt, pageIndex === 0);
+        fetchedCount += page.stories.length;
+
+        if (page.stories.some((story) => existingIds.has(story.hnId))) {
+          break;
+        }
+
+        currentUrl = page.nextPageUrl;
+      }
+
+      await this.repository.updateDigestState({
+        lastSyncedAt: syncedAt,
+        lastSyncError: null
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to sync Hacker News.';
+      await this.repository.updateDigestState({ lastSyncError: message }).catch(() => undefined);
+      throw error;
+    }
 
     const [stories, state] = await Promise.all([
       this.repository.getFrontPage(),
@@ -160,7 +247,7 @@ export class SyncHackerNewsUseCase {
     return {
       stories: stories.map(mapStoryToDto),
       status: mapStatusToDto(state, this.config, this.emailSender.isConfigured()),
-      fetchedCount: fetched.length,
+      fetchedCount,
       newCount: state.newCount
     };
   }
@@ -174,18 +261,31 @@ export class GetHackerNewsEmailPreviewUseCase {
   ) {}
 
   async execute(requestedScope?: string): Promise<HackerNewsEmailPreviewDto> {
+    const emailLimit = getEmailLimit(this.config);
     const localParts = getLocalDateTimeParts(this.nowFn(), this.config.timeZone);
-    const pending = await this.repository.getPendingDigestStories();
+    const [pending, state] = await Promise.all([
+      this.repository.getPendingDigestStories(emailLimit),
+      this.repository.getDigestState()
+    ]);
     const useFrontPage = requestedScope === 'frontPage' || pending.length === 0;
     const scope: 'new' | 'frontPage' = useFrontPage ? 'frontPage' : 'new';
-    const stories = useFrontPage ? await this.repository.getFrontPage() : pending;
-    const rendered = renderHackerNewsEmail(stories, localParts.displayDate, scope);
+    const stories = useFrontPage
+      ? (await this.repository.getFrontPage(emailLimit)).slice(0, emailLimit)
+      : pending;
+    const remainingCount = useFrontPage
+      ? Math.max(0, state.unreadCount - stories.filter((story) => story.readAt === null).length)
+      : Math.max(0, state.newCount - stories.length);
+    const rendered = renderHackerNewsEmail(stories, localParts.displayDate, scope, {
+      remainingCount,
+      portalUrl: this.config.portalUrl
+    });
 
     return {
       subject: rendered.subject,
       html: rendered.html,
       text: rendered.text,
       storyCount: stories.length,
+      remainingCount,
       scope,
       recipientEmail: this.config.recipientEmail
     };
@@ -196,6 +296,7 @@ export interface SendDigestOptions {
   syncFirst?: boolean | undefined;
   force?: boolean | undefined;
   markScheduleDate?: string | undefined;
+  ignoreSyncError?: boolean | undefined;
 }
 
 export class SendHackerNewsDigestUseCase {
@@ -209,16 +310,26 @@ export class SendHackerNewsDigestUseCase {
 
   async execute(options: SendDigestOptions = {}): Promise<HackerNewsSendDigestResultDto> {
     if (options.syncFirst !== false) {
-      await this.syncUseCase.execute();
+      if (options.ignoreSyncError) {
+        await this.syncUseCase.execute().catch(() => undefined);
+      } else {
+        await this.syncUseCase.execute();
+      }
     }
 
-    const pending = await this.repository.getPendingDigestStories();
-    const storiesToSend =
-      options.force && pending.length === 0
-        ? await this.repository.getFrontPage()
-        : pending;
-    const scope: 'new' | 'frontPage' =
-      options.force && pending.length === 0 ? 'frontPage' : 'new';
+    const emailLimit = getEmailLimit(this.config);
+    const [pending, stateBefore] = await Promise.all([
+      this.repository.getPendingDigestStories(emailLimit),
+      this.repository.getDigestState()
+    ]);
+    const useFrontPage = Boolean(options.force && pending.length === 0);
+    const storiesToSend = useFrontPage
+      ? (await this.repository.getFrontPage(emailLimit)).slice(0, emailLimit)
+      : pending;
+    const scope: 'new' | 'frontPage' = useFrontPage ? 'frontPage' : 'new';
+    const remainingCount = useFrontPage
+      ? Math.max(0, stateBefore.unreadCount - storiesToSend.filter((story) => story.readAt === null).length)
+      : Math.max(0, stateBefore.newCount - storiesToSend.length);
 
     if (storiesToSend.length === 0) {
       await this.repository.updateDigestState({
@@ -231,6 +342,7 @@ export class SendHackerNewsDigestUseCase {
         reason: 'no_new_stories',
         recipientEmail: this.config.recipientEmail,
         sentCount: 0,
+        remainingCount: 0,
         status: mapStatusToDto(state, this.config, this.emailSender.isConfigured())
       };
     }
@@ -246,13 +358,17 @@ export class SendHackerNewsDigestUseCase {
         reason: 'not_configured',
         recipientEmail: this.config.recipientEmail,
         sentCount: 0,
+        remainingCount,
         status: mapStatusToDto(state, this.config, false)
       };
     }
 
     const now = this.nowFn();
     const localParts = getLocalDateTimeParts(now, this.config.timeZone);
-    const rendered = renderHackerNewsEmail(storiesToSend, localParts.displayDate, scope);
+    const rendered = renderHackerNewsEmail(storiesToSend, localParts.displayDate, scope, {
+      remainingCount,
+      portalUrl: this.config.portalUrl
+    });
 
     try {
       await this.emailSender.sendEmail({
@@ -287,8 +403,91 @@ export class SendHackerNewsDigestUseCase {
       reason: 'sent',
       recipientEmail: this.config.recipientEmail,
       sentCount: storiesToSend.length,
+      remainingCount: scope === 'new' ? state.newCount : remainingCount,
       status: mapStatusToDto(state, this.config, true)
     };
+  }
+}
+
+export class MarkHackerNewsReadUseCase {
+  constructor(
+    private readonly repository: HackerNewsRepository,
+    private readonly emailSender: EmailSenderPort,
+    private readonly config: HackerNewsScheduleConfig,
+    private readonly nowFn: () => Date = () => new Date()
+  ) {}
+
+  async execute(input: { hnIds?: string[] | undefined; markAll?: boolean | undefined }): Promise<HackerNewsReadUpdateResultDto> {
+    const now = this.nowFn();
+    let updatedCount = 0;
+
+    if (input.markAll === true) {
+      updatedCount = await this.repository.markAllRead(now);
+    } else {
+      const rawIds = Array.isArray(input.hnIds) ? input.hnIds : [];
+      const uniqueIds = Array.from(
+        new Set(rawIds.map((id) => (typeof id === 'string' ? id.trim() : '')).filter(Boolean))
+      );
+      if (uniqueIds.length === 0) {
+        throw new DomainError('VALIDATION', 'Provide at least one Hacker News story ID.');
+      }
+      if (uniqueIds.length > MAX_READ_BATCH_SIZE) {
+        throw new DomainError('VALIDATION', `Cannot mark more than ${MAX_READ_BATCH_SIZE} stories at once.`);
+      }
+      if (uniqueIds.some((id) => !HN_ID_PATTERN.test(id))) {
+        throw new DomainError('VALIDATION', 'Invalid Hacker News story ID.');
+      }
+      updatedCount = await this.repository.markStoriesRead(uniqueIds, now);
+    }
+
+    const state = await this.repository.getDigestState();
+    return {
+      updatedCount,
+      status: mapStatusToDto(state, this.config, this.emailSender.isConfigured())
+    };
+  }
+}
+
+export class MarkHackerNewsUnreadUseCase {
+  constructor(
+    private readonly repository: HackerNewsRepository,
+    private readonly emailSender: EmailSenderPort,
+    private readonly config: HackerNewsScheduleConfig
+  ) {}
+
+  async execute(hnId: string): Promise<HackerNewsReadUpdateResultDto> {
+    const trimmed = hnId.trim();
+    if (!HN_ID_PATTERN.test(trimmed)) {
+      throw new DomainError('VALIDATION', 'Invalid Hacker News story ID.');
+    }
+    const updatedCount = await this.repository.markStoryUnread(trimmed);
+    const state = await this.repository.getDigestState();
+    return {
+      updatedCount,
+      status: mapStatusToDto(state, this.config, this.emailSender.isConfigured())
+    };
+  }
+}
+
+export class RunScheduledHackerNewsSyncUseCase {
+  constructor(
+    private readonly repository: HackerNewsRepository,
+    private readonly syncUseCase: SyncHackerNewsUseCase,
+    private readonly config: HackerNewsScheduleConfig,
+    private readonly nowFn: () => Date = () => new Date()
+  ) {}
+
+  async execute(): Promise<'skipped' | 'synced'> {
+    const intervalMs = getSyncIntervalMinutes(this.config) * 60_000;
+    const state = await this.repository.getDigestState();
+    const nowMs = this.nowFn().getTime();
+
+    if (state.lastSyncedAt && nowMs - state.lastSyncedAt.getTime() < intervalMs) {
+      return 'skipped';
+    }
+
+    await this.syncUseCase.execute();
+    return 'synced';
   }
 }
 
@@ -318,10 +517,15 @@ export class RunScheduledHackerNewsDigestUseCase {
       return 'skipped';
     }
 
+    const recentlySynced =
+      state.lastSyncedAt !== null &&
+      this.nowFn().getTime() - state.lastSyncedAt.getTime() < 5 * 60_000;
+
     const result = await this.sendDigest.execute({
-      syncFirst: true,
+      syncFirst: !recentlySynced,
       force: false,
-      markScheduleDate: localParts.dateKey
+      markScheduleDate: localParts.dateKey,
+      ignoreSyncError: true
     });
     return result.reason;
   }

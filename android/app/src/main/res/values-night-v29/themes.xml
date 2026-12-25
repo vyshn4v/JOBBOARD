@@ -13,7 +13,7 @@
 
     <style name="Theme.Jobboard.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">#F6F9FC</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
         <item name="postSplashScreenTheme">@style/Theme.Jobboard</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import {
   fetchHackerNewsEmailPreview,
   fetchHackerNewsFeed,
+  markHackerNewsRead,
+  markHackerNewsUnread,
   sendHackerNewsDigest,
   syncHackerNewsFeed
 } from '../api/hackerNewsApi.js';
@@ -18,7 +20,7 @@ interface HackerNewsPageProps {
   onNotify: (message: string, tone?: 'info' | 'error') => void;
 }
 
-type DigestFilter = 'ALL' | 'NEW' | 'EMAILED';
+type DigestFilter = 'ALL' | 'UNREAD' | 'READ' | 'NEW' | 'EMAILED';
 type SortOption = 'rank' | 'points' | 'comments';
 
 const HN_BASE_URL = 'https://news.ycombinator.com';
@@ -61,6 +63,8 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [sending, setSending] = useState(false);
+  const [updatingReadId, setUpdatingReadId] = useState<string | null>(null);
+  const [markingAllRead, setMarkingAllRead] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -108,6 +112,12 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
   const visibleStories = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = stories.filter((story) => {
+      if (digestFilter === 'UNREAD' && story.isRead) {
+        return false;
+      }
+      if (digestFilter === 'READ' && !story.isRead) {
+        return false;
+      }
       if (digestFilter === 'NEW' && !story.isNew) {
         return false;
       }
@@ -123,14 +133,15 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
       return haystack.includes(q);
     });
 
+    if (sortBy === 'rank') {
+      return filtered;
+    }
+
     return [...filtered].sort((a, b) => {
       if (sortBy === 'points') {
         return (b.points ?? -1) - (a.points ?? -1) || a.rank - b.rank;
       }
-      if (sortBy === 'comments') {
-        return (b.commentsCount ?? -1) - (a.commentsCount ?? -1) || a.rank - b.rank;
-      }
-      return a.rank - b.rank;
+      return (b.commentsCount ?? -1) - (a.commentsCount ?? -1) || a.rank - b.rank;
     });
   }, [stories, searchQuery, digestFilter, sortBy]);
 
@@ -227,6 +238,82 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
     }
   };
 
+  const applyReadStateLocally = useCallback((hnId: string, readAt: string | null) => {
+    setStories((prev) =>
+      prev.map((item) =>
+        item.hnId === hnId
+          ? { ...item, isRead: readAt !== null, readAt }
+          : item
+      )
+    );
+  }, []);
+
+  const handleOpenStory = useCallback(
+    (story: HackerNewsStoryDto) => {
+      if (story.isRead) {
+        return;
+      }
+      const previousReadAt = story.readAt;
+      const nowIso = new Date().toISOString();
+      applyReadStateLocally(story.hnId, nowIso);
+      void markHackerNewsRead({ hnIds: [story.hnId] })
+        .then((result) => {
+          setStatus(result.status);
+        })
+        .catch(() => {
+          applyReadStateLocally(story.hnId, previousReadAt);
+        });
+    },
+    [applyReadStateLocally]
+  );
+
+  const handleToggleRead = async (story: HackerNewsStoryDto) => {
+    setUpdatingReadId(story.hnId);
+    const previousReadAt = story.readAt;
+    const optimisticReadAt = story.isRead ? null : new Date().toISOString();
+    applyReadStateLocally(story.hnId, optimisticReadAt);
+    try {
+      const result = story.isRead
+        ? await markHackerNewsUnread(story.hnId)
+        : await markHackerNewsRead({ hnIds: [story.hnId] });
+      setStatus(result.status);
+    } catch (error) {
+      applyReadStateLocally(story.hnId, previousReadAt);
+      onNotify(
+        error instanceof Error ? error.message : 'Unable to update read status.',
+        'error'
+      );
+    } finally {
+      setUpdatingReadId(null);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    setMarkingAllRead(true);
+    try {
+      const result = await markHackerNewsRead({ markAll: true });
+      const nowIso = new Date().toISOString();
+      setStories((prev) =>
+        prev.map((item) =>
+          item.isRead ? item : { ...item, isRead: true, readAt: nowIso }
+        )
+      );
+      setStatus(result.status);
+      onNotify(
+        result.updatedCount === 0
+          ? 'All stories are already marked read.'
+          : `Marked ${result.updatedCount} ${result.updatedCount === 1 ? 'story' : 'stories'} read.`
+      );
+    } catch (error) {
+      onNotify(
+        error instanceof Error ? error.message : 'Unable to mark all stories read.',
+        'error'
+      );
+    } finally {
+      setMarkingAllRead(false);
+    }
+  };
+
   return (
     <section className="stripe-container">
       <h1 className="visually-hidden">Hacker News</h1>
@@ -290,6 +377,8 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
                   }}
                 >
                   <option value="ALL">All stories</option>
+                  <option value="UNREAD">Unread</option>
+                  <option value="READ">Read</option>
                   <option value="NEW">New (queued for email)</option>
                   <option value="EMAILED">Emailed</option>
                 </select>
@@ -337,10 +426,18 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
             <button
               type="button"
               className="btn btn-outline btn-sm btn-block"
-              disabled={syncing || sending}
+              disabled={syncing || sending || markingAllRead}
               onClick={() => void handleSync()}
             >
               {syncing ? 'Refreshing...' : 'Refresh'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm btn-block"
+              disabled={markingAllRead || syncing || sending || (status?.unreadCount ?? 0) === 0}
+              onClick={() => void handleMarkAllRead()}
+            >
+              {markingAllRead ? 'Marking...' : 'Mark all read'}
             </button>
             <button
               type="button"
@@ -368,6 +465,12 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
             </div>
           ) : null}
 
+          {status?.lastSyncError ? (
+            <p className="alert-error hn-error-banner" role="alert">
+              Last sync error: {status.lastSyncError}
+            </p>
+          ) : null}
+
           {status?.lastRunError ? (
             <p className="alert-error hn-error-banner" role="alert">
               Last digest error: {status.lastRunError}
@@ -380,7 +483,9 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
                 ? 'Loading stories...'
                 : `${visibleStories.length} ${
                     visibleStories.length === 1 ? 'story' : 'stories'
-                  }${hasActiveFilters ? ` (filtered from ${stories.length})` : ''}`}
+                  }${hasActiveFilters ? ` (filtered from ${stories.length})` : ''}${
+                    status ? ` · ${status.unreadCount} unread` : ''
+                  }`}
             </span>
             <div className="lc-per-page">
               <label htmlFor={perPageSelectId} className="count-text">
@@ -429,13 +534,17 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
                 ].filter((part): part is string => Boolean(part));
 
                 return (
-                  <tr key={story.hnId}>
+                  <tr
+                    key={story.hnId}
+                    className={`hn-story-row${story.isRead ? ' is-read' : ''}`}
+                  >
                     <th scope="row">
                       <a
                         href={storyUrl}
                         className="hn-story-link"
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={() => handleOpenStory(story)}
                       >
                         {story.title}
                       </a>
@@ -468,12 +577,21 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
                     </td>
                     <td className="tabular-cell">{story.ageText ?? '—'}</td>
                     <td>
-                      <span
-                        className={`hn-digest-pill ${
-                          story.isNew ? 'is-new' : 'is-emailed'
-                        }`}
-                      >
-                        {story.isNew ? 'New' : 'Emailed'}
+                      <span className="hn-digest-pills">
+                        <span
+                          className={`hn-digest-pill ${
+                            story.isRead ? 'is-read' : 'is-unread'
+                          }`}
+                        >
+                          {story.isRead ? 'Read' : 'Unread'}
+                        </span>
+                        <span
+                          className={`hn-digest-pill ${
+                            story.isNew ? 'is-new' : 'is-emailed'
+                          }`}
+                        >
+                          {story.isNew ? 'New' : 'Emailed'}
+                        </span>
                       </span>
                     </td>
                     <td>
@@ -484,6 +602,7 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
                           target="_blank"
                           rel="noopener noreferrer"
                           aria-label={`Read ${story.title}`}
+                          onClick={() => handleOpenStory(story)}
                         >
                           Read
                         </a>
@@ -496,6 +615,19 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
                         >
                           HN
                         </a>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          disabled={updatingReadId === story.hnId}
+                          aria-label={
+                            story.isRead
+                              ? `Mark ${story.title} unread`
+                              : `Mark ${story.title} read`
+                          }
+                          onClick={() => void handleToggleRead(story)}
+                        >
+                          {story.isRead ? 'Unread' : 'Mark read'}
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -557,8 +689,9 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
               <strong>To:</strong> {preview.recipientEmail}
               {' · '}
               <strong>Subject:</strong> {preview.subject}
-              {' · '}
-              Email keeps the classic Hacker News layout.
+              {preview.remainingCount > 0
+                ? ` · ${preview.remainingCount} more linked to JOBBOARD`
+                : ''}
             </p>
           ) : null}
           {loadingPreview || !preview ? (

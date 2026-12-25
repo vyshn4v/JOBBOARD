@@ -45,7 +45,7 @@ fun LoginScreen(
                 .background(JobboardTokens.Bg)
                 .padding(24.dp)
         ) {
-            BrandLockup()
+            BrandLockup(iconSize = 32.dp)
             Spacer(Modifier.height(16.dp))
             TwoToneHeadline(
                 primary = "Track every application.",

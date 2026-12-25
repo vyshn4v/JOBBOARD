@@ -25,6 +25,7 @@ interface HackerNewsStoryRow {
   first_seen_at: Date | string;
   last_seen_at: Date | string;
   emailed_at: Date | string | null;
+  read_at: Date | string | null;
 }
 
 interface HackerNewsStateRow {
@@ -32,9 +33,13 @@ interface HackerNewsStateRow {
   last_emailed_at: Date | string | null;
   last_digest_date: string | null;
   last_run_error: string | null;
+  last_sync_error: string | null;
   new_count: number;
+  unread_count: number;
   total_tracked: number;
 }
+
+const DEFAULT_FEED_LIMIT = 300;
 
 function toDate(value: Date | string): Date {
   return value instanceof Date ? value : new Date(value);
@@ -55,15 +60,17 @@ function mapStoryRow(row: HackerNewsStoryRow): HackerNewsStory {
     onFrontPage: row.on_front_page,
     firstSeenAt: toDate(row.first_seen_at),
     lastSeenAt: toDate(row.last_seen_at),
-    emailedAt: row.emailed_at ? toDate(row.emailed_at) : null
+    emailedAt: row.emailed_at ? toDate(row.emailed_at) : null,
+    readAt: row.read_at ? toDate(row.read_at) : null
   };
 }
 
 export class PgHackerNewsRepository implements HackerNewsRepository {
   constructor(private readonly pool: Pool | null) {}
 
-  async getFrontPage(): Promise<HackerNewsStory[]> {
+  async getFrontPage(limit: number = DEFAULT_FEED_LIMIT): Promise<HackerNewsStory[]> {
     const db = requirePool(this.pool);
+    const boundedLimit = Math.max(1, Math.min(limit, 500));
     const result = await db.query<HackerNewsStoryRow>(
       `SELECT
          hn_id,
@@ -79,16 +86,19 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
          on_front_page,
          first_seen_at,
          last_seen_at,
-         emailed_at
+         emailed_at,
+         read_at
        FROM hacker_news_stories
-       WHERE on_front_page = TRUE
-       ORDER BY rank ASC`
+       ORDER BY posted_at DESC NULLS LAST, first_seen_at DESC, rank ASC
+       LIMIT $1`,
+      [boundedLimit]
     );
     return result.rows.map(mapStoryRow);
   }
 
-  async getPendingDigestStories(): Promise<HackerNewsStory[]> {
+  async getPendingDigestStories(limit: number): Promise<HackerNewsStory[]> {
     const db = requirePool(this.pool);
+    const boundedLimit = Math.max(1, Math.min(limit, 200));
     const result = await db.query<HackerNewsStoryRow>(
       `SELECT
          hn_id,
@@ -104,18 +114,39 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
          on_front_page,
          first_seen_at,
          last_seen_at,
-         emailed_at
+         emailed_at,
+         read_at
        FROM hacker_news_stories
-       WHERE on_front_page = TRUE AND emailed_at IS NULL
-       ORDER BY rank ASC`
+       WHERE emailed_at IS NULL
+       ORDER BY posted_at DESC NULLS LAST, first_seen_at DESC, rank ASC
+       LIMIT $1`,
+      [boundedLimit]
     );
     return result.rows.map(mapStoryRow);
   }
 
-  async replaceFrontPage(stories: ParsedHackerNewsStory[], syncedAt: Date): Promise<void> {
+  async findExistingIds(hnIds: string[]): Promise<Set<string>> {
+    if (hnIds.length === 0) {
+      return new Set();
+    }
+    const db = requirePool(this.pool);
+    const result = await db.query<{ hn_id: string }>(
+      `SELECT hn_id FROM hacker_news_stories WHERE hn_id = ANY($1::text[])`,
+      [hnIds]
+    );
+    return new Set(result.rows.map((row) => row.hn_id));
+  }
+
+  async upsertStories(
+    stories: ParsedHackerNewsStory[],
+    syncedAt: Date,
+    replaceFrontPageFlags: boolean
+  ): Promise<void> {
     const db = requirePool(this.pool);
     await withTransaction(db, async (client) => {
-      await client.query(`UPDATE hacker_news_stories SET on_front_page = FALSE WHERE on_front_page = TRUE`);
+      if (replaceFrontPageFlags) {
+        await client.query(`UPDATE hacker_news_stories SET on_front_page = FALSE WHERE on_front_page = TRUE`);
+      }
 
       if (stories.length > 0) {
         const hnIds = stories.map((story) => story.hnId);
@@ -156,7 +187,7 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
              u.posted_at,
              u.age_text,
              u.comments_count,
-             TRUE,
+             $12,
              $11,
              $11
            FROM UNNEST(
@@ -183,7 +214,7 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
              comments_count
            )
            ON CONFLICT (hn_id) DO UPDATE SET
-             rank = EXCLUDED.rank,
+             rank = CASE WHEN EXCLUDED.on_front_page THEN EXCLUDED.rank ELSE hacker_news_stories.rank END,
              title = EXCLUDED.title,
              url = EXCLUDED.url,
              domain = EXCLUDED.domain,
@@ -192,7 +223,7 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
              posted_at = COALESCE(EXCLUDED.posted_at, hacker_news_stories.posted_at),
              age_text = EXCLUDED.age_text,
              comments_count = EXCLUDED.comments_count,
-             on_front_page = TRUE,
+             on_front_page = EXCLUDED.on_front_page OR hacker_news_stories.on_front_page,
              last_seen_at = EXCLUDED.last_seen_at`,
           [
             hnIds,
@@ -205,17 +236,20 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
             postedAts,
             ageTexts,
             commentsCounts,
-            syncedAt
+            syncedAt,
+            replaceFrontPageFlags
           ]
         );
       }
 
-      await client.query(
-        `INSERT INTO hacker_news_digest_state (id, last_synced_at)
-         VALUES (1, $1)
-         ON CONFLICT (id) DO UPDATE SET last_synced_at = EXCLUDED.last_synced_at`,
-        [syncedAt]
-      );
+      if (replaceFrontPageFlags) {
+        await client.query(
+          `INSERT INTO hacker_news_digest_state (id, last_synced_at)
+           VALUES (1, $1)
+           ON CONFLICT (id) DO UPDATE SET last_synced_at = EXCLUDED.last_synced_at`,
+          [syncedAt]
+        );
+      }
     });
   }
 
@@ -232,6 +266,42 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
     );
   }
 
+  async markStoriesRead(hnIds: string[], readAt: Date): Promise<number> {
+    if (hnIds.length === 0) {
+      return 0;
+    }
+    const db = requirePool(this.pool);
+    const result = await db.query(
+      `UPDATE hacker_news_stories
+       SET read_at = COALESCE(read_at, $2)
+       WHERE hn_id = ANY($1::text[]) AND read_at IS NULL`,
+      [hnIds, readAt]
+    );
+    return result.rowCount ?? 0;
+  }
+
+  async markStoryUnread(hnId: string): Promise<number> {
+    const db = requirePool(this.pool);
+    const result = await db.query(
+      `UPDATE hacker_news_stories
+       SET read_at = NULL
+       WHERE hn_id = $1 AND read_at IS NOT NULL`,
+      [hnId]
+    );
+    return result.rowCount ?? 0;
+  }
+
+  async markAllRead(readAt: Date): Promise<number> {
+    const db = requirePool(this.pool);
+    const result = await db.query(
+      `UPDATE hacker_news_stories
+       SET read_at = $1
+       WHERE read_at IS NULL`,
+      [readAt]
+    );
+    return result.rowCount ?? 0;
+  }
+
   async getDigestState(): Promise<HackerNewsDigestState> {
     const db = requirePool(this.pool);
     const result = await db.query<HackerNewsStateRow>(
@@ -240,11 +310,17 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
          s.last_emailed_at,
          s.last_digest_date,
          s.last_run_error,
+         s.last_sync_error,
          (
            SELECT COUNT(*)::int
            FROM hacker_news_stories
-           WHERE on_front_page = TRUE AND emailed_at IS NULL
+           WHERE emailed_at IS NULL
          ) AS new_count,
+         (
+           SELECT COUNT(*)::int
+           FROM hacker_news_stories
+           WHERE read_at IS NULL
+         ) AS unread_count,
          (
            SELECT COUNT(*)::int
            FROM hacker_news_stories
@@ -259,7 +335,9 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
       lastEmailedAt: row?.last_emailed_at ? toDate(row.last_emailed_at) : null,
       lastDigestDate: row?.last_digest_date ?? null,
       lastRunError: row?.last_run_error ?? null,
+      lastSyncError: row?.last_sync_error ?? null,
       newCount: Number(row?.new_count ?? 0),
+      unreadCount: Number(row?.unread_count ?? 0),
       totalTracked: Number(row?.total_tracked ?? 0)
     };
   }
@@ -283,6 +361,10 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
     if (patch.lastRunError !== undefined) {
       values.push(patch.lastRunError);
       setParts.push(`last_run_error = $${values.length}`);
+    }
+    if (patch.lastSyncError !== undefined) {
+      values.push(patch.lastSyncError);
+      setParts.push(`last_sync_error = $${values.length}`);
     }
 
     if (setParts.length === 0) {
