@@ -289,6 +289,7 @@ fun StatusBadge(status: ApplicationStatus, modifier: Modifier = Modifier) {
         ApplicationStatus.SCREENING -> Triple(JobboardTokens.StatusScreeningBg, JobboardTokens.StatusScreeningFg, JobboardTokens.StatusScreeningBorder)
         ApplicationStatus.TAKE_HOME_ASSIGNMENT -> Triple(JobboardTokens.StatusTakeHomeBg, JobboardTokens.StatusTakeHomeFg, JobboardTokens.StatusTakeHomeBorder)
         ApplicationStatus.INTERVIEW -> Triple(JobboardTokens.StatusInterviewBg, JobboardTokens.StatusInterviewFg, JobboardTokens.StatusInterviewBorder)
+        ApplicationStatus.HOLD -> Triple(JobboardTokens.StatusHoldBg, JobboardTokens.StatusHoldFg, JobboardTokens.StatusHoldBorder)
         ApplicationStatus.OFFER -> Triple(JobboardTokens.StatusOfferBg, JobboardTokens.StatusOfferFg, JobboardTokens.StatusOfferBorder)
         ApplicationStatus.REJECTED -> Triple(JobboardTokens.StatusRejectedBg, JobboardTokens.StatusRejectedFg, JobboardTokens.StatusRejectedBorder)
         ApplicationStatus.WITHDRAWN -> Triple(JobboardTokens.StatusWithdrawnBg, JobboardTokens.StatusWithdrawnFg, JobboardTokens.StatusWithdrawnBorder)

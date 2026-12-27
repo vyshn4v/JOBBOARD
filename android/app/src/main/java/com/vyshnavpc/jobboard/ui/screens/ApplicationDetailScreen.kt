@@ -53,8 +53,11 @@ fun ApplicationDetailScreen(
     var editLocation by remember { mutableStateOf("") }
     var editWebsiteId by remember { mutableStateOf("") }
     var editResumeId by remember { mutableStateOf("") }
-    var editNotes by remember { mutableStateOf("") }
     var savingEdit by remember { mutableStateOf(false) }
+
+    var addingNote by remember { mutableStateOf(false) }
+    var newNoteDraft by remember { mutableStateOf("") }
+    var savingNote by remember { mutableStateOf(false) }
 
     var showAttachHr by remember { mutableStateOf(false) }
     var showCreateHr by remember { mutableStateOf(false) }
@@ -73,10 +76,11 @@ fun ApplicationDetailScreen(
         editLocation = data.location.orEmpty()
         editWebsiteId = data.selectedWebsite?.id.orEmpty()
         editResumeId = data.resume?.id.orEmpty()
-        editNotes = data.notes.orEmpty()
     }
 
     LaunchedEffect(jobId) {
+        addingNote = false
+        newNoteDraft = ""
         loading = true
         errorMessage = null
         try {
@@ -254,14 +258,6 @@ fun ApplicationDetailScreen(
                                 }
                             }
                         )
-                        if (!current.notes.isNullOrBlank()) {
-                            HorizontalDivider(color = JobboardTokens.Border)
-                            Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-                                Text("Notes", style = MaterialTheme.typography.labelSmall, color = JobboardTokens.Muted)
-                                Spacer(Modifier.height(3.dp))
-                                GridValueText(current.notes)
-                            }
-                        }
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -307,7 +303,6 @@ fun ApplicationDetailScreen(
                             options = listOf("" to "No resume attached") + allResumes.map { it.id to "${it.title} (v${it.version} • ${it.fileName})" },
                             onSelect = { editResumeId = it }
                         )
-                        StripeTextField("Notes", editNotes, { editNotes = it }, singleLine = false, minLines = 3)
                         StripePrimaryButton(
                             text = "Save changes",
                             busy = savingEdit,
@@ -334,8 +329,7 @@ fun ApplicationDetailScreen(
                                                 salaryRange = editSalary.trim(),
                                                 location = editLocation.trim(),
                                                 websiteId = editWebsiteId,
-                                                resumeId = editResumeId,
-                                                notes = editNotes.trim()
+                                                resumeId = editResumeId
                                             )
                                         )
                                         detail = updated
@@ -490,6 +484,105 @@ fun ApplicationDetailScreen(
                         },
                         compact = true
                     )
+                }
+            }
+
+            StripeCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Notes", style = MaterialTheme.typography.titleMedium)
+                    if (!addingNote) {
+                        StripeOutlineButton(
+                            text = "+ Add note",
+                            onClick = {
+                                newNoteDraft = ""
+                                addingNote = true
+                            },
+                            compact = true
+                        )
+                    }
+                }
+                if (addingNote) {
+                    Spacer(Modifier.height(10.dp))
+                    StripeTextField(
+                        label = "New note",
+                        value = newNoteDraft,
+                        onValueChange = { if (it.length <= 5000) newNoteDraft = it },
+                        placeholder = "Add an update, interview feedback, or hold reason...",
+                        singleLine = false,
+                        minLines = 3
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                    ) {
+                        StripeOutlineButton(
+                            text = "Cancel",
+                            enabled = !savingNote,
+                            compact = true,
+                            onClick = {
+                                newNoteDraft = ""
+                                addingNote = false
+                            }
+                        )
+                        StripePrimaryButton(
+                            text = if (savingNote) "Adding..." else "Add note",
+                            busy = savingNote,
+                            compact = true,
+                            onClick = {
+                                val trimmed = newNoteDraft.trim()
+                                if (trimmed.isEmpty()) {
+                                    onNotify("Note content is required.", true)
+                                    return@StripePrimaryButton
+                                }
+                                scope.launch {
+                                    savingNote = true
+                                    try {
+                                        val updated = container.workspaceRepository.addJobApplicationNote(current.id, trimmed)
+                                        detail = updated
+                                        syncDrafts(updated)
+                                        newNoteDraft = ""
+                                        addingNote = false
+                                        onNotify("Note added to application.", false)
+                                    } catch (ex: Exception) {
+                                        onNotify(ex.message ?: "Unable to add note.", true)
+                                    } finally {
+                                        savingNote = false
+                                    }
+                                }
+                            }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (current.noteEntries.isEmpty()) {
+                    Text("No notes added yet.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    current.noteEntries.forEachIndexed { idx, entry ->
+                        if (idx > 0) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = JobboardTokens.Border)
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = entry.createdAt.take(16).replace('T', ' '),
+                                style = TextStyle(
+                                    color = JobboardTokens.Muted,
+                                    fontSize = 11.sp,
+                                    fontFeatureSettings = JobboardTokens.TabularStyle
+                                )
+                            )
+                            Text(
+                                text = entry.content,
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp,
+                                color = JobboardTokens.Navy
+                            )
+                        }
+                    }
                 }
             }
 

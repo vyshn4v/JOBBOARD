@@ -10,12 +10,14 @@ class ContentRepository(private val apiClient: ApiClient) {
 
     suspend fun fetchUsefulLinks(
         query: String = "",
+        readStatus: UsefulLinkReadFilter = UsefulLinkReadFilter.ALL,
         sort: UsefulLinkSort = UsefulLinkSort.RECENT,
         page: Int = 1,
         limit: Int = 10
     ): UsefulLinkListResponse {
         val params = buildList {
             if (query.isNotBlank()) add("q=${encode(query.trim())}")
+            if (readStatus != UsefulLinkReadFilter.ALL) add("readStatus=${readStatus.apiValue}")
             add("sort=${sort.apiValue}")
             add("page=$page")
             add("limit=$limit")
@@ -39,6 +41,14 @@ class ContentRepository(private val apiClient: ApiClient) {
             "/api/useful-links/${encode(linkId)}",
             UpdateUsefulLinkInputDto(title.trim(), url.trim()),
             UpdateUsefulLinkInputDto.serializer(),
+            UsefulLinkDto.serializer()
+        ).toDomain()
+
+    suspend fun setUsefulLinkRead(linkId: String, isRead: Boolean): UsefulLink =
+        apiClient.patch(
+            "/api/useful-links/${encode(linkId)}",
+            UpdateUsefulLinkReadInputDto(isRead),
+            UpdateUsefulLinkReadInputDto.serializer(),
             UsefulLinkDto.serializer()
         ).toDomain()
 

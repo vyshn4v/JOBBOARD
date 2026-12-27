@@ -51,6 +51,10 @@ object JobboardTokens {
     val StatusInterviewFg = Color(0xFFB45309)
     val StatusInterviewBorder = Color(0xFFFDE68A)
 
+    val StatusHoldBg = Color(0xFFFFF7ED)
+    val StatusHoldFg = Color(0xFFC2410C)
+    val StatusHoldBorder = Color(0xFFFED7AA)
+
     val StatusOfferBg = Color(0xFFECFDF5)
     val StatusOfferFg = Color(0xFF047857)
     val StatusOfferBorder = Color(0xFFA7F3D0)
@@ -93,6 +97,10 @@ object JobboardTokens {
     val UrgencyDelayedFg = Color(0xFF9A3412)
     val UrgencyTooDelayedBg = Color(0xFFFFF2F4)
     val UrgencyTooDelayedBar = Color(0xFFE11D48)
+
+    val UnreadPillBg = Color(0xFFFFF7ED)
+    val UnreadPillFg = Color(0xFF9A3412)
+    val UnreadPillBorder = Color(0xFFFED7AA)
 
     val Radius = 4.dp
     val SharpShape = RoundedCornerShape(Radius)

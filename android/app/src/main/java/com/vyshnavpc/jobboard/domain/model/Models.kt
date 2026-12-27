@@ -8,6 +8,7 @@ enum class ApplicationStatus(val apiValue: String) {
     SCREENING("SCREENING"),
     TAKE_HOME_ASSIGNMENT("TAKE_HOME_ASSIGNMENT"),
     INTERVIEW("INTERVIEW"),
+    HOLD("HOLD"),
     OFFER("OFFER"),
     REJECTED("REJECTED"),
     WITHDRAWN("WITHDRAWN");
@@ -84,6 +85,12 @@ enum class UsefulLinkSort(val apiValue: String, val label: String) {
     RECENT("recent", "Newest added"),
     OLDEST("oldest", "Oldest added"),
     TITLE("title", "Title A–Z")
+}
+
+enum class UsefulLinkReadFilter(val apiValue: String, val label: String) {
+    ALL("ALL", "All links"),
+    UNREAD("UNREAD", "Unread"),
+    READ("READ", "Read")
 }
 
 enum class HackerNewsDigestFilter(val label: String) {
@@ -202,6 +209,13 @@ data class StatusHistoryEntry(
 )
 
 @Immutable
+data class JobApplicationNote(
+    val id: String,
+    val content: String,
+    val createdAt: String
+)
+
+@Immutable
 data class JobApplicationListItem(
     val id: String,
     val jobTitle: String,
@@ -251,6 +265,7 @@ data class JobApplicationDetail(
     val hrContacts: List<HrContact>,
     val resume: Resume?,
     val statusHistory: List<StatusHistoryEntry>,
+    val noteEntries: List<JobApplicationNote> = emptyList(),
     val archivedAt: String?,
     val createdAt: String,
     val updatedAt: String
@@ -459,6 +474,8 @@ data class UsefulLink(
     val parentId: String?,
     val title: String,
     val url: String,
+    val readAt: String? = null,
+    val isRead: Boolean = false,
     val createdAt: String,
     val updatedAt: String,
     val subLinks: List<UsefulLink>

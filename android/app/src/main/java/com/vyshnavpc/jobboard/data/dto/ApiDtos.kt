@@ -191,6 +191,18 @@ data class StatusHistoryEntryDto(
 )
 
 @Serializable
+data class JobApplicationNoteDto(
+    val id: String,
+    val content: String,
+    val createdAt: String
+)
+
+@Serializable
+data class AddJobApplicationNoteInputDto(
+    val content: String
+)
+
+@Serializable
 data class JobApplicationListItemDto(
     val id: String,
     val jobTitle: String,
@@ -240,6 +252,7 @@ data class JobApplicationDetailDto(
     val hrContacts: List<HrContactDto> = emptyList(),
     val resume: ResumeDto? = null,
     val statusHistory: List<StatusHistoryEntryDto> = emptyList(),
+    val noteEntries: List<JobApplicationNoteDto> = emptyList(),
     val archivedAt: String? = null,
     val createdAt: String = "",
     val updatedAt: String = ""
@@ -514,6 +527,8 @@ data class UsefulLinkDto(
     val parentId: String? = null,
     val title: String,
     val url: String,
+    val readAt: String? = null,
+    val isRead: Boolean = false,
     val createdAt: String = "",
     val updatedAt: String = "",
     val subLinks: List<UsefulLinkDto> = emptyList()
@@ -529,7 +544,13 @@ data class CreateUsefulLinkInputDto(
 @Serializable
 data class UpdateUsefulLinkInputDto(
     val title: String? = null,
-    val url: String? = null
+    val url: String? = null,
+    val isRead: Boolean? = null
+)
+
+@Serializable
+data class UpdateUsefulLinkReadInputDto(
+    val isRead: Boolean
 )
 
 @Serializable
@@ -561,6 +582,7 @@ fun DriveUploadSessionDto.toDomain() = DriveUploadSession(uploadUrl, folderId, f
 fun StatusHistoryEntryDto.toDomain() = StatusHistoryEntry(
     id, fromStatus?.let { ApplicationStatus.fromApi(it) }, ApplicationStatus.fromApi(toStatus), changedAt
 )
+fun JobApplicationNoteDto.toDomain() = JobApplicationNote(id, content, createdAt)
 fun JobApplicationListItemDto.toDomain() = JobApplicationListItem(
     id, jobTitle, jobUrl, ApplicationStatus.fromApi(status), appliedAt, workMode,
     salaryRange, location, companyId, companyName, websiteId, websiteUrl,
@@ -574,7 +596,8 @@ fun JobApplicationDetailDto.toDomain() = JobApplicationDetail(
     id, jobTitle, jobUrl, ApplicationStatus.fromApi(status), appliedAt, workMode,
     salaryRange, location, notes, company.toDomain(), selectedWebsite?.toDomain(),
     hrContacts.map { it.toDomain() }, resume?.toDomain(),
-    statusHistory.map { it.toDomain() }, archivedAt, createdAt, updatedAt
+    statusHistory.map { it.toDomain() }, noteEntries.map { it.toDomain() },
+    archivedAt, createdAt, updatedAt
 )
 fun LocationDto.toDomain() = LocationOption(name, iso2)
 fun LeetCodeTagDto.toDomain() = LeetCodeTag(name, slug)
@@ -631,7 +654,7 @@ fun HackerNewsSendDigestResultDto.toDomain() = HackerNewsSendDigestResult(
     sent, reason, recipientEmail, sentCount, status.toDomain()
 )
 fun UsefulLinkDto.toDomain(): UsefulLink = UsefulLink(
-    id, parentId, title, url, createdAt, updatedAt, subLinks.map { it.toDomain() }
+    id, parentId, title, url, readAt, isRead, createdAt, updatedAt, subLinks.map { it.toDomain() }
 )
 fun UsefulLinkListResponseDto.toDomain() = UsefulLinkListResponse(
     items.map { it.toDomain() }, total, page, limit, totalPages

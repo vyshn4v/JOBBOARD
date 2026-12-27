@@ -63,6 +63,14 @@ class WorkspaceRepository(private val apiClient: ApiClient) {
             JobApplicationDetailDto.serializer()
         ).toDomain()
 
+    suspend fun addJobApplicationNote(jobId: String, content: String): JobApplicationDetail =
+        apiClient.post(
+            "/api/jobs/${encode(jobId)}/notes",
+            AddJobApplicationNoteInputDto(content.trim()),
+            AddJobApplicationNoteInputDto.serializer(),
+            JobApplicationDetailDto.serializer()
+        ).toDomain()
+
     suspend fun setJobArchived(jobId: String, archived: Boolean): JobApplicationDetail =
         apiClient.patch(
             "/api/jobs/${encode(jobId)}/archive",
