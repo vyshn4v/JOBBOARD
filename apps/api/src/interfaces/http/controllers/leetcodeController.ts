@@ -95,7 +95,9 @@ export function createLeetCodeController(
         difficulty: ctx.url.searchParams.get('difficulty') ?? undefined,
         track: ctx.url.searchParams.get('track') ?? undefined,
         status: ctx.url.searchParams.get('status') ?? undefined,
-        sort: ctx.url.searchParams.get('sort') ?? undefined
+        sort: ctx.url.searchParams.get('sort') ?? undefined,
+        page: ctx.url.searchParams.get('page') ?? undefined,
+        limit: ctx.url.searchParams.get('limit') ?? undefined
       });
       sendJson(ctx.res, 200, items);
     },

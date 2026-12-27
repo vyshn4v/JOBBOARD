@@ -1,7 +1,13 @@
-import type { CreateHrContactInput, HrContactDto, UpdateHrContactInput } from '@jobboard/shared';
+import type {
+  CreateHrContactInput,
+  HrContactDto,
+  PaginatedResponseDto,
+  PaginationParams,
+  UpdateHrContactInput
+} from '@jobboard/shared';
 import type { Pool } from 'pg';
 import { DomainError } from '../../../domain/errors/DomainError.js';
-import type { HrRepository } from '../../../domain/repositories/HrRepository.js';
+import type { HrListFilters, HrRepository } from '../../../domain/repositories/HrRepository.js';
 import {
   isUuid,
   requirePool,
@@ -9,7 +15,7 @@ import {
   withTransaction,
   type PgQueryable
 } from '../pool.js';
-import { toIsoString } from './pgRowMappers.js';
+import { computePagination, toIsoString } from './pgRowMappers.js';
 
 interface HrContactRow {
   id: string;
@@ -106,12 +112,45 @@ async function verifyCompanyOwnership(
   }
 }
 
+function buildHrWhere(
+  userId: string,
+  filters?: HrListFilters
+): { whereClause: string; params: unknown[]; isArchived: boolean } {
+  const params: unknown[] = [userId];
+  const isArchived = filters?.archived === true;
+  const whereParts = [
+    'h.user_id = $1',
+    isArchived ? 'h.archived_at IS NOT NULL' : 'h.archived_at IS NULL'
+  ];
+
+  if (filters?.companyId !== undefined) {
+    params.push(filters.companyId);
+    whereParts.push(`h.company_id = $${params.length}`);
+  }
+
+  if (filters?.query && filters.query.trim().length > 0) {
+    params.push(`%${filters.query.trim()}%`);
+    const idx = params.length;
+    whereParts.push(
+      `(h.full_name ILIKE $${idx} OR COALESCE(h.email, '') ILIKE $${idx} OR COALESCE(h.role_title, '') ILIKE $${idx} OR COALESCE(c.name, '') ILIKE $${idx})`
+    );
+  }
+
+  return { whereClause: whereParts.join(' AND '), params, isArchived };
+}
+
+function getHrOrderBy(isArchived: boolean): string {
+  return isArchived
+    ? 'ORDER BY h.archived_at DESC, h.full_name ASC, h.created_at DESC, h.id ASC'
+    : 'ORDER BY h.full_name ASC, h.created_at DESC, h.id ASC';
+}
+
 export class PgHrRepository implements HrRepository {
   constructor(private readonly pool: Pool | null) {}
 
   async listByUser(
     userId: string,
-    filters?: { companyId?: string; query?: string; archived?: boolean }
+    filters?: HrListFilters
   ): Promise<HrContactDto[]> {
     if (!isUuid(userId)) {
       return [];
@@ -121,38 +160,66 @@ export class PgHrRepository implements HrRepository {
     }
 
     const db = requirePool(this.pool);
-    const params: unknown[] = [userId];
-    const isArchived = filters?.archived === true;
-    const whereParts = [
-      'h.user_id = $1',
-      isArchived ? 'h.archived_at IS NOT NULL' : 'h.archived_at IS NULL'
-    ];
-
-    if (filters?.companyId !== undefined) {
-      params.push(filters.companyId);
-      whereParts.push(`h.company_id = $${params.length}`);
-    }
-
-    if (filters?.query && filters.query.trim().length > 0) {
-      params.push(`%${filters.query.trim()}%`);
-      const idx = params.length;
-      whereParts.push(
-        `(h.full_name ILIKE $${idx} OR COALESCE(h.email, '') ILIKE $${idx} OR COALESCE(h.role_title, '') ILIKE $${idx} OR COALESCE(c.name, '') ILIKE $${idx})`
-      );
-    }
-
-    const orderBy = isArchived
-      ? 'ORDER BY h.archived_at DESC, h.full_name ASC, h.created_at DESC'
-      : 'ORDER BY h.full_name ASC, h.created_at DESC';
+    const { whereClause, params, isArchived } = buildHrWhere(userId, filters);
 
     const result = await db.query<HrContactRow>(
       `${HR_SELECT_SQL}
-       WHERE ${whereParts.join(' AND ')}
-       ${orderBy}`,
+       WHERE ${whereClause}
+       ${getHrOrderBy(isArchived)}`,
       params
     );
 
     return result.rows.map(mapHrRow);
+  }
+
+  async listPageByUser(
+    userId: string,
+    filters: HrListFilters,
+    pagination: PaginationParams
+  ): Promise<PaginatedResponseDto<HrContactDto>> {
+    if (!isUuid(userId) || (filters.companyId !== undefined && !isUuid(filters.companyId))) {
+      return {
+        items: [],
+        total: 0,
+        page: 1,
+        limit: pagination.limit,
+        totalPages: 1
+      };
+    }
+
+    const db = requirePool(this.pool);
+    const { whereClause, params, isArchived } = buildHrWhere(userId, filters);
+    const countResult = await db.query<{ total_count: number }>(
+      `SELECT COUNT(*)::int AS total_count
+       FROM hr_contacts h
+       LEFT JOIN companies c ON c.id = h.company_id AND c.user_id = h.user_id
+       WHERE ${whereClause}`,
+      params
+    );
+    const meta = computePagination(
+      Number(countResult.rows[0]?.total_count ?? 0),
+      pagination.page,
+      pagination.limit
+    );
+    const pageParams = [...params, meta.limit, meta.offset];
+    const limitIdx = params.length + 1;
+    const offsetIdx = params.length + 2;
+
+    const result = await db.query<HrContactRow>(
+      `${HR_SELECT_SQL}
+       WHERE ${whereClause}
+       ${getHrOrderBy(isArchived)}
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      pageParams
+    );
+
+    return {
+      items: result.rows.map(mapHrRow),
+      total: meta.total,
+      page: meta.page,
+      limit: meta.limit,
+      totalPages: meta.totalPages
+    };
   }
 
   async findById(userId: string, hrId: string): Promise<HrContactDto | null> {

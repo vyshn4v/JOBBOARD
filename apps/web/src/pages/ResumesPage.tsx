@@ -1,12 +1,20 @@
-import { useMemo, useState } from 'react';
-import { setResumeArchived } from '../api/resumesApi.js';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  fetchResumesPage,
+  setResumeArchived,
+  type ResumeSortOption
+} from '../api/resumesApi.js';
 import { ConfirmDialog } from '../components/common/ConfirmDialog.js';
 import { DataTable, type DataTableColumn } from '../components/common/DataTable.js';
+import {
+  PaginationBar,
+  PerPageSelect,
+  formatPaginationSummary
+} from '../components/common/PaginationBar.js';
 import { ResumeModal } from '../components/modals/ResumeModal.js';
 import type { ResumeDto } from '../types/index.js';
 
 interface ResumesPageProps {
-  resumes: ResumeDto[];
   onRefresh: () => Promise<void>;
   onNotify: (message: string, tone?: 'info' | 'error') => void;
 }
@@ -44,39 +52,65 @@ function formatMimeShort(mimeType: string): string {
   return mimeType;
 }
 
-export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) {
+export function ResumesPage({ onRefresh, onNotify }: ResumesPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<'recent' | 'title' | 'version' | 'apps'>('recent');
+  const [sortBy, setSortBy] = useState<ResumeSortOption>('recent');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [items, setItems] = useState<ResumeDto[]>([]);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<ResumeDto | null>(null);
   const [archiving, setArchiving] = useState(false);
 
-  const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const matched = !q
-      ? [...resumes]
-      : resumes.filter((resume) =>
-          [resume.title, resume.fileName, `v${resume.version}`]
-            .join(' ')
-            .toLowerCase()
-            .includes(q)
+  const loadResumes = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setErrorMessage(null);
+      try {
+        const res = await fetchResumesPage(
+          {
+            query: searchQuery,
+            sort: sortBy,
+            page,
+            limit
+          },
+          signal
         );
+        setItems(res.items);
+        setTotal(res.total);
+        setTotalPages(res.totalPages);
+        if (res.page !== page) {
+          setPage(res.page);
+        }
+      } catch (error) {
+        if (!signal?.aborted) {
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Unable to load resumes.'
+          );
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [searchQuery, sortBy, page, limit]
+  );
 
-    matched.sort((a, b) => {
-      if (sortBy === 'title') {
-        return a.title.localeCompare(b.title) || b.version - a.version;
-      }
-      if (sortBy === 'version') {
-        return b.version - a.version || b.createdAt.localeCompare(a.createdAt);
-      }
-      if (sortBy === 'apps') {
-        return b.applicationCount - a.applicationCount || b.createdAt.localeCompare(a.createdAt);
-      }
-      return b.createdAt.localeCompare(a.createdAt) || b.version - a.version;
-    });
-
-    return matched;
-  }, [resumes, searchQuery, sortBy]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void loadResumes(controller.signal);
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadResumes]);
 
   const handleConfirmArchive = async () => {
     if (!archiveTarget) {
@@ -85,7 +119,7 @@ export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) 
     setArchiving(true);
     try {
       await setResumeArchived(archiveTarget.id, true);
-      await onRefresh();
+      await Promise.all([onRefresh(), loadResumes()]);
       onNotify(`Archived ${archiveTarget.title} (v${archiveTarget.version}).`);
       setArchiveTarget(null);
     } catch (error) {
@@ -153,7 +187,10 @@ export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) 
                     spellCheck={false}
                     placeholder="Search title, filename, or v2"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setPage(1);
+                    }}
                   />
                 </div>
               </div>
@@ -167,9 +204,10 @@ export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) 
                   name="sort"
                   className="stripe-select"
                   value={sortBy}
-                  onChange={(e) =>
-                    setSortBy(e.target.value as 'recent' | 'title' | 'version' | 'apps')
-                  }
+                  onChange={(e) => {
+                    setSortBy(e.target.value as ResumeSortOption);
+                    setPage(1);
+                  }}
                 >
                   <option value="recent">Sort: Most recent</option>
                   <option value="title">Sort: Title</option>
@@ -182,6 +220,7 @@ export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) 
                   onClick={() => {
                     setSearchQuery('');
                     setSortBy('recent');
+                    setPage(1);
                   }}
                 >
                   Reset filters
@@ -192,11 +231,27 @@ export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) 
         </aside>
 
         <div className="rail-content">
-          <div className="table-meta-bar">
+          <div className="table-meta-bar lc-meta-wrap">
             <span className="count-text">
-              {filtered.length} {filtered.length === 1 ? 'resume' : 'resumes'}
+              {loading
+                ? 'Loading resumes...'
+                : formatPaginationSummary('resume', 'resumes', total, page, limit, totalPages)}
             </span>
+            <PerPageSelect
+              value={limit}
+              disabled={loading}
+              onChange={(nextLimit) => {
+                setLimit(nextLimit);
+                setPage(1);
+              }}
+            />
           </div>
+
+          {errorMessage ? (
+            <div className="alert-error" role="alert">
+              {errorMessage}
+            </div>
+          ) : null}
 
           <DataTable
             tableId="resumes-table"
@@ -204,14 +259,14 @@ export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) 
             caption="Tracked resume versions"
             columns={COLUMNS}
           >
-            {filtered.length === 0 ? (
+            {!loading && items.length === 0 ? (
               <tr>
                 <td colSpan={7} className="empty-cell">
                   No resumes match your search.
                 </td>
               </tr>
             ) : (
-              filtered.map((resume) => (
+              items.map((resume) => (
                 <tr key={resume.id}>
                   <th scope="row">
                     <span className="company-cell">{resume.title}</span>
@@ -248,6 +303,17 @@ export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) 
               ))
             )}
           </DataTable>
+
+          <div className="table-pagination-wrap">
+            <PaginationBar
+              ariaLabel="Resumes pagination"
+              page={page}
+              totalPages={totalPages}
+              total={total}
+              loading={loading}
+              onPageChange={setPage}
+            />
+          </div>
         </div>
       </div>
 
@@ -255,7 +321,7 @@ export function ResumesPage({ resumes, onRefresh, onNotify }: ResumesPageProps) 
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         onCreated={async () => {
-          await onRefresh();
+          await Promise.all([onRefresh(), loadResumes()]);
         }}
         onNotify={onNotify}
       />

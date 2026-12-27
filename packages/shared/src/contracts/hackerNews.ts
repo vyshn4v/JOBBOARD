@@ -38,6 +38,10 @@ export interface HackerNewsDigestStatusDto {
 export interface HackerNewsFeedResponseDto {
   stories: HackerNewsStoryDto[];
   status: HackerNewsDigestStatusDto;
+  total?: number | undefined;
+  page?: number | undefined;
+  limit?: number | undefined;
+  totalPages?: number | undefined;
 }
 
 export interface HackerNewsSyncResultDto {

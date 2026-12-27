@@ -67,6 +67,44 @@ function createInMemoryHackerNewsRepo(): HackerNewsRepository {
     async getFrontPage(limit = 300) {
       return sortStories(Array.from(stories.values())).slice(0, limit);
     },
+    async listStoriesPage(filters, pagination) {
+      let filtered = Array.from(stories.values());
+      if (filters.digest === 'UNREAD') {
+        filtered = filtered.filter((story) => story.readAt === null);
+      } else if (filters.digest === 'READ') {
+        filtered = filtered.filter((story) => story.readAt !== null);
+      } else if (filters.digest === 'NEW') {
+        filtered = filtered.filter((story) => story.emailedAt === null);
+      } else if (filters.digest === 'EMAILED') {
+        filtered = filtered.filter((story) => story.emailedAt !== null);
+      }
+      if (filters.query) {
+        const q = filters.query.toLowerCase();
+        filtered = filtered.filter((story) =>
+          [story.title, story.domain ?? '', story.author ?? ''].join(' ').toLowerCase().includes(q)
+        );
+      }
+      if (filters.sort === 'points') {
+        filtered.sort((a, b) => (b.points ?? -1) - (a.points ?? -1) || a.rank - b.rank);
+      } else if (filters.sort === 'comments') {
+        filtered.sort(
+          (a, b) => (b.commentsCount ?? -1) - (a.commentsCount ?? -1) || a.rank - b.rank
+        );
+      } else {
+        sortStories(filtered);
+      }
+      const total = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(total / pagination.limit));
+      const page = Math.min(Math.max(1, pagination.page), totalPages);
+      const start = (page - 1) * pagination.limit;
+      return {
+        items: filtered.slice(start, start + pagination.limit),
+        total,
+        page,
+        limit: pagination.limit,
+        totalPages
+      };
+    },
     async getPendingDigestStories(limit) {
       return sortStories(
         Array.from(stories.values()).filter((story) => story.emailedAt === null)

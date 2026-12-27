@@ -1,10 +1,15 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { fetchCompaniesPage } from '../api/companiesApi.js';
 import { DataTable, type DataTableColumn } from '../components/common/DataTable.js';
+import {
+  PaginationBar,
+  PerPageSelect,
+  formatPaginationSummary
+} from '../components/common/PaginationBar.js';
 import { CompanyModal } from '../components/modals/CompanyModal.js';
 import type { CompanyDto } from '../types/index.js';
 
 interface CompaniesPageProps {
-  companies: CompanyDto[];
   onNavigate: (path: string) => void;
   onRefresh: () => Promise<void>;
   onNotify: (message: string, tone?: 'info' | 'error') => void;
@@ -25,31 +30,64 @@ function formatHostPath(url: string): string {
 }
 
 export function CompaniesPage({
-  companies,
   onNavigate,
   onRefresh,
   onNotify
 }: CompaniesPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [items, setItems] = useState<CompanyDto[]>([]);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [addCompanyOpen, setAddCompanyOpen] = useState(false);
 
-  const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) {
-      return companies;
-    }
-    return companies.filter((company) =>
-      [
-        company.name,
-        company.industry ?? '',
-        company.location ?? '',
-        ...company.websites.map((w) => w.url)
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(q)
-    );
-  }, [companies, searchQuery]);
+  const loadCompanies = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setErrorMessage(null);
+      try {
+        const res = await fetchCompaniesPage(
+          {
+            query: searchQuery,
+            page,
+            limit
+          },
+          signal
+        );
+        setItems(res.items);
+        setTotal(res.total);
+        setTotalPages(res.totalPages);
+        if (res.page !== page) {
+          setPage(res.page);
+        }
+      } catch (error) {
+        if (!signal?.aborted) {
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Unable to load companies.'
+          );
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [searchQuery, page, limit]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void loadCompanies(controller.signal);
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadCompanies]);
 
   return (
     <section className="stripe-container">
@@ -106,20 +144,51 @@ export function CompaniesPage({
                     spellCheck={false}
                     placeholder="Search company or website"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setPage(1);
+                    }}
                   />
                 </div>
+                {searchQuery.trim().length > 0 ? (
+                  <button
+                    type="button"
+                    className="btn-link reset-link"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setPage(1);
+                    }}
+                  >
+                    Reset filters
+                  </button>
+                ) : null}
               </div>
             </form>
           </search>
         </aside>
 
         <div className="rail-content">
-          <div className="table-meta-bar">
+          <div className="table-meta-bar lc-meta-wrap">
             <span className="count-text">
-              {filtered.length} {filtered.length === 1 ? 'company' : 'companies'}
+              {loading
+                ? 'Loading companies...'
+                : formatPaginationSummary('company', 'companies', total, page, limit, totalPages)}
             </span>
+            <PerPageSelect
+              value={limit}
+              disabled={loading}
+              onChange={(nextLimit) => {
+                setLimit(nextLimit);
+                setPage(1);
+              }}
+            />
           </div>
+
+          {errorMessage ? (
+            <div className="alert-error" role="alert">
+              {errorMessage}
+            </div>
+          ) : null}
 
           <DataTable
             tableId="companies-table"
@@ -127,14 +196,14 @@ export function CompaniesPage({
             caption="Companies and linked websites"
             columns={COLUMNS}
           >
-            {filtered.length === 0 ? (
+            {!loading && items.length === 0 ? (
               <tr>
                 <td colSpan={7} className="empty-cell">
                   No companies found.
                 </td>
               </tr>
             ) : (
-              filtered.map((company) => (
+              items.map((company) => (
                 <tr key={company.id}>
                   <th scope="row" className="company-cell">
                     <button
@@ -182,6 +251,17 @@ export function CompaniesPage({
               ))
             )}
           </DataTable>
+
+          <div className="table-pagination-wrap">
+            <PaginationBar
+              ariaLabel="Companies pagination"
+              page={page}
+              totalPages={totalPages}
+              total={total}
+              loading={loading}
+              onPageChange={setPage}
+            />
+          </div>
         </div>
       </div>
 
@@ -189,7 +269,7 @@ export function CompaniesPage({
         open={addCompanyOpen}
         onClose={() => setAddCompanyOpen(false)}
         onCreated={async () => {
-          await onRefresh();
+          await Promise.all([onRefresh(), loadCompanies()]);
         }}
         onNotify={onNotify}
       />

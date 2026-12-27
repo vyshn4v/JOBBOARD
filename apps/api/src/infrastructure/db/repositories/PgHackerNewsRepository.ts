@@ -1,3 +1,4 @@
+import type { PaginatedResponseDto, PaginationParams } from '@jobboard/shared';
 import type { Pool } from 'pg';
 import type {
   HackerNewsDigestState,
@@ -5,10 +6,13 @@ import type {
   ParsedHackerNewsStory
 } from '../../../domain/entities/HackerNews.js';
 import type {
+  HackerNewsListFilters,
   HackerNewsRepository,
+  HackerNewsSort,
   UpdateHackerNewsDigestStateParams
 } from '../../../domain/repositories/HackerNewsRepository.js';
 import { requirePool, withTransaction } from '../pool.js';
+import { computePagination } from './pgRowMappers.js';
 
 interface HackerNewsStoryRow {
   hn_id: string;
@@ -65,6 +69,34 @@ function mapStoryRow(row: HackerNewsStoryRow): HackerNewsStory {
   };
 }
 
+function resolveHackerNewsOrderBy(sort: HackerNewsSort | undefined): string {
+  if (sort === 'points') {
+    return 'ORDER BY points DESC NULLS LAST, rank ASC, hn_id DESC';
+  }
+  if (sort === 'comments') {
+    return 'ORDER BY comments_count DESC NULLS LAST, rank ASC, hn_id DESC';
+  }
+  return 'ORDER BY posted_at DESC NULLS LAST, first_seen_at DESC, rank ASC, hn_id DESC';
+}
+
+const HN_STORY_COLUMNS = `
+  hn_id,
+  rank,
+  title,
+  url,
+  domain,
+  points,
+  author,
+  posted_at,
+  age_text,
+  comments_count,
+  on_front_page,
+  first_seen_at,
+  last_seen_at,
+  emailed_at,
+  read_at
+`;
+
 export class PgHackerNewsRepository implements HackerNewsRepository {
   constructor(private readonly pool: Pool | null) {}
 
@@ -72,28 +104,73 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
     const db = requirePool(this.pool);
     const boundedLimit = Math.max(1, Math.min(limit, 500));
     const result = await db.query<HackerNewsStoryRow>(
-      `SELECT
-         hn_id,
-         rank,
-         title,
-         url,
-         domain,
-         points,
-         author,
-         posted_at,
-         age_text,
-         comments_count,
-         on_front_page,
-         first_seen_at,
-         last_seen_at,
-         emailed_at,
-         read_at
+      `SELECT ${HN_STORY_COLUMNS}
        FROM hacker_news_stories
-       ORDER BY posted_at DESC NULLS LAST, first_seen_at DESC, rank ASC
+       ORDER BY posted_at DESC NULLS LAST, first_seen_at DESC, rank ASC, hn_id DESC
        LIMIT $1`,
       [boundedLimit]
     );
     return result.rows.map(mapStoryRow);
+  }
+
+  async listStoriesPage(
+    filters: HackerNewsListFilters,
+    pagination: PaginationParams
+  ): Promise<PaginatedResponseDto<HackerNewsStory>> {
+    const db = requirePool(this.pool);
+    const params: unknown[] = [];
+    const whereParts: string[] = [];
+
+    if (filters.digest === 'UNREAD') {
+      whereParts.push('read_at IS NULL');
+    } else if (filters.digest === 'READ') {
+      whereParts.push('read_at IS NOT NULL');
+    } else if (filters.digest === 'NEW') {
+      whereParts.push('emailed_at IS NULL');
+    } else if (filters.digest === 'EMAILED') {
+      whereParts.push('emailed_at IS NOT NULL');
+    }
+
+    if (filters.query && filters.query.trim().length > 0) {
+      params.push(`%${filters.query.trim()}%`);
+      const idx = params.length;
+      whereParts.push(
+        `(title ILIKE $${idx} OR COALESCE(domain, '') ILIKE $${idx} OR COALESCE(author, '') ILIKE $${idx})`
+      );
+    }
+
+    const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
+    const countResult = await db.query<{ total_count: number }>(
+      `SELECT COUNT(*)::int AS total_count
+       FROM hacker_news_stories
+       ${whereClause}`,
+      params
+    );
+    const meta = computePagination(
+      Number(countResult.rows[0]?.total_count ?? 0),
+      pagination.page,
+      pagination.limit
+    );
+    const pageParams = [...params, meta.limit, meta.offset];
+    const limitIdx = params.length + 1;
+    const offsetIdx = params.length + 2;
+
+    const result = await db.query<HackerNewsStoryRow>(
+      `SELECT ${HN_STORY_COLUMNS}
+       FROM hacker_news_stories
+       ${whereClause}
+       ${resolveHackerNewsOrderBy(filters.sort)}
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      pageParams
+    );
+
+    return {
+      items: result.rows.map(mapStoryRow),
+      total: meta.total,
+      page: meta.page,
+      limit: meta.limit,
+      totalPages: meta.totalPages
+    };
   }
 
   async getPendingDigestStories(limit: number): Promise<HackerNewsStory[]> {

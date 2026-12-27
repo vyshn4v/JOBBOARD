@@ -154,3 +154,60 @@ export function PaginationBar({
     </nav>
   );
 }
+
+interface PerPageSelectProps {
+  value: number;
+  disabled?: boolean | undefined;
+  options?: readonly number[] | undefined;
+  onChange: (nextLimit: number) => void;
+}
+
+const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
+
+export function PerPageSelect({
+  value,
+  disabled = false,
+  options = DEFAULT_PAGE_SIZE_OPTIONS,
+  onChange
+}: PerPageSelectProps) {
+  const selectId = useId();
+  return (
+    <div className="lc-per-page">
+      <label htmlFor={selectId} className="count-text">
+        Per page
+      </label>
+      <select
+        id={selectId}
+        className="lc-inline-select"
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(Number(event.target.value))}
+      >
+        {options.map((size) => (
+          <option key={size} value={size}>
+            {size}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+export function formatPaginationSummary(
+  labelSingular: string,
+  labelPlural: string,
+  total: number,
+  page: number,
+  limit: number,
+  totalPages: number
+): string {
+  if (total <= 0) {
+    return `0 ${labelPlural}`;
+  }
+  const safeTotalPages = Math.max(1, totalPages);
+  const currentPage = Math.min(Math.max(1, page), safeTotalPages);
+  const start = (currentPage - 1) * limit + 1;
+  const end = Math.min(currentPage * limit, total);
+  const label = total === 1 ? labelSingular : labelPlural;
+  return `Showing ${start.toLocaleString()}–${end.toLocaleString()} of ${total.toLocaleString()} ${label} · Page ${currentPage} of ${safeTotalPages}`;
+}

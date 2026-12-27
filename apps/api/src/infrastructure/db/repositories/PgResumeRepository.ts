@@ -1,12 +1,13 @@
-import type { ResumeDto } from '@jobboard/shared';
+import type { PaginatedResponseDto, PaginationParams, ResumeDto } from '@jobboard/shared';
 import type { Pool } from 'pg';
 import type {
   CreateResumeRecordInput,
   ResumeListFilters,
-  ResumeRepository
+  ResumeRepository,
+  ResumeSort
 } from '../../../domain/repositories/ResumeRepository.js';
 import { isUuid, requirePool } from '../pool.js';
-import { mapResumeRow, type ResumeRowLike } from './pgRowMappers.js';
+import { computePagination, mapResumeRow, type ResumeRowLike } from './pgRowMappers.js';
 
 const RESUME_SELECT_COLUMNS = `
   r.id,
@@ -26,6 +27,44 @@ const RESUME_SELECT_COLUMNS = `
   ) AS application_count
 `;
 
+function buildResumeWhere(
+  userId: string,
+  filters?: ResumeListFilters
+): { whereClause: string; params: unknown[]; isArchived: boolean } {
+  const params: unknown[] = [userId];
+  const isArchived = filters?.archived === true;
+  const whereParts = [
+    'r.user_id = $1',
+    isArchived ? 'r.archived_at IS NOT NULL' : 'r.archived_at IS NULL'
+  ];
+
+  if (filters?.query && filters.query.trim().length > 0) {
+    params.push(`%${filters.query.trim()}%`);
+    const idx = params.length;
+    whereParts.push(
+      `(r.title ILIKE $${idx} OR r.file_name ILIKE $${idx} OR ('v' || r.version::text) ILIKE $${idx})`
+    );
+  }
+
+  return { whereClause: whereParts.join(' AND '), params, isArchived };
+}
+
+function getResumeOrderBy(sort: ResumeSort | undefined, isArchived: boolean): string {
+  if (sort === 'title') {
+    return 'ORDER BY LOWER(r.title) ASC, r.version DESC, r.id DESC';
+  }
+  if (sort === 'version') {
+    return 'ORDER BY r.version DESC, r.created_at DESC, r.id DESC';
+  }
+  if (sort === 'apps') {
+    return 'ORDER BY application_count DESC, r.created_at DESC, r.id DESC';
+  }
+  if (isArchived) {
+    return 'ORDER BY r.archived_at DESC, r.created_at DESC, r.id DESC';
+  }
+  return 'ORDER BY r.created_at DESC, r.version DESC, r.id DESC';
+}
+
 export class PgResumeRepository implements ResumeRepository {
   constructor(private readonly pool: Pool | null) {}
 
@@ -34,31 +73,66 @@ export class PgResumeRepository implements ResumeRepository {
       return [];
     }
     const db = requirePool(this.pool);
-    const params: unknown[] = [userId];
-    const isArchived = filters?.archived === true;
-    const whereParts = [
-      'r.user_id = $1',
-      isArchived ? 'r.archived_at IS NOT NULL' : 'r.archived_at IS NULL'
-    ];
-
-    if (filters?.query && filters.query.trim().length > 0) {
-      params.push(`%${filters.query.trim()}%`);
-      const idx = params.length;
-      whereParts.push(`(r.title ILIKE $${idx} OR r.file_name ILIKE $${idx})`);
-    }
-
-    const orderBy = isArchived
-      ? 'ORDER BY r.archived_at DESC, r.created_at DESC'
-      : 'ORDER BY r.created_at DESC, r.version DESC';
+    const { whereClause, params, isArchived } = buildResumeWhere(userId, filters);
 
     const result = await db.query<ResumeRowLike>(
       `SELECT ${RESUME_SELECT_COLUMNS}
        FROM resumes r
-       WHERE ${whereParts.join(' AND ')}
-       ${orderBy}`,
+       WHERE ${whereClause}
+       ${getResumeOrderBy(filters?.sort, isArchived)}`,
       params
     );
     return result.rows.map(mapResumeRow);
+  }
+
+  async listPageByUser(
+    userId: string,
+    filters: ResumeListFilters,
+    pagination: PaginationParams
+  ): Promise<PaginatedResponseDto<ResumeDto>> {
+    if (!isUuid(userId)) {
+      return {
+        items: [],
+        total: 0,
+        page: 1,
+        limit: pagination.limit,
+        totalPages: 1
+      };
+    }
+
+    const db = requirePool(this.pool);
+    const { whereClause, params, isArchived } = buildResumeWhere(userId, filters);
+    const countResult = await db.query<{ total_count: number }>(
+      `SELECT COUNT(*)::int AS total_count
+       FROM resumes r
+       WHERE ${whereClause}`,
+      params
+    );
+    const meta = computePagination(
+      Number(countResult.rows[0]?.total_count ?? 0),
+      pagination.page,
+      pagination.limit
+    );
+    const pageParams = [...params, meta.limit, meta.offset];
+    const limitIdx = params.length + 1;
+    const offsetIdx = params.length + 2;
+
+    const result = await db.query<ResumeRowLike>(
+      `SELECT ${RESUME_SELECT_COLUMNS}
+       FROM resumes r
+       WHERE ${whereClause}
+       ${getResumeOrderBy(filters.sort, isArchived)}
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      pageParams
+    );
+
+    return {
+      items: result.rows.map(mapResumeRow),
+      total: meta.total,
+      page: meta.page,
+      limit: meta.limit,
+      totalPages: meta.totalPages
+    };
   }
 
   async findById(userId: string, resumeId: string): Promise<ResumeDto | null> {

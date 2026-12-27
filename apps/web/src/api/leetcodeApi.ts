@@ -9,6 +9,7 @@ import type {
   LeetCodeStatus,
   LeetCodeTagOptionDto,
   LeetCodeTrack,
+  PaginatedResponseDto,
   SaveLeetCodeQuestionInput,
   UpdateLeetCodeQuestionInput
 } from '../types/index.js';
@@ -74,16 +75,17 @@ export function syncLeetCodeCatalog(force = false): Promise<LeetCodeCatalogSyncR
   });
 }
 
-export function fetchLeetCodeBoard(
-  filters?: {
-    query?: string;
-    difficulty?: LeetCodeDifficulty | 'ALL';
-    track?: LeetCodeTrack | 'ALL';
-    status?: LeetCodeStatus | 'ALL';
-    sort?: LeetCodeBoardSort;
-  },
-  signal?: AbortSignal
-): Promise<LeetCodeQuestionDto[]> {
+export interface LeetCodeBoardQueryParams {
+  query?: string;
+  difficulty?: LeetCodeDifficulty | 'ALL';
+  track?: LeetCodeTrack | 'ALL';
+  status?: LeetCodeStatus | 'ALL';
+  sort?: LeetCodeBoardSort;
+  page?: number;
+  limit?: number;
+}
+
+function buildBoardQueryString(filters?: LeetCodeBoardQueryParams): string {
   const params = new URLSearchParams();
   if (filters?.query && filters.query.trim().length > 0) {
     params.set('q', filters.query.trim());
@@ -100,9 +102,31 @@ export function fetchLeetCodeBoard(
   if (filters?.sort) {
     params.set('sort', filters.sort);
   }
-  const suffix = params.toString() ? `?${params.toString()}` : '';
+  if (filters?.page) {
+    params.set('page', String(filters.page));
+  }
+  if (filters?.limit) {
+    params.set('limit', String(filters.limit));
+  }
+  return params.toString() ? `?${params.toString()}` : '';
+}
+
+export function fetchLeetCodeBoard(
+  filters?: LeetCodeBoardQueryParams,
+  signal?: AbortSignal
+): Promise<LeetCodeQuestionDto[]> {
   return apiRequest<LeetCodeQuestionDto[]>(
-    `/api/leetcode/questions${suffix}`,
+    `/api/leetcode/questions${buildBoardQueryString(filters)}`,
+    signal ? { signal } : {}
+  );
+}
+
+export function fetchLeetCodeBoardPage(
+  filters: LeetCodeBoardQueryParams & { page: number; limit: number },
+  signal?: AbortSignal
+): Promise<PaginatedResponseDto<LeetCodeQuestionDto>> {
+  return apiRequest<PaginatedResponseDto<LeetCodeQuestionDto>>(
+    `/api/leetcode/questions${buildBoardQueryString(filters)}`,
     signal ? { signal } : {}
   );
 }

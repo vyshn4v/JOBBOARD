@@ -1,6 +1,10 @@
 import { DomainError } from '../../domain/errors/DomainError.js';
 
 const DATE_ISO_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const POSITIVE_INT_PATTERN = /^\d+$/;
+const DEFAULT_PAGINATION_PAGE = 1;
+const DEFAULT_PAGINATION_LIMIT = 10;
+const MAX_PAGINATION_LIMIT = 100;
 
 export function normalizeRequiredText(value: unknown, fieldName: string): string {
   if (typeof value !== 'string' || value.trim().length === 0) {
@@ -79,4 +83,41 @@ export function normalizeIdList(value: unknown, fieldName: string): string[] {
     }
   }
   return result;
+}
+
+export function parseOptionalPagination(
+  rawPage: string | undefined,
+  rawLimit: string | undefined,
+  defaultLimit: number = DEFAULT_PAGINATION_LIMIT,
+  maxLimit: number = MAX_PAGINATION_LIMIT
+): { page: number; limit: number } | undefined {
+  const pageText = rawPage?.trim();
+  const limitText = rawLimit?.trim();
+  if (!pageText && !limitText) {
+    return undefined;
+  }
+
+  let page = DEFAULT_PAGINATION_PAGE;
+  if (pageText) {
+    if (!POSITIVE_INT_PATTERN.test(pageText)) {
+      throw new DomainError('VALIDATION', 'page must be a positive integer.');
+    }
+    page = Number.parseInt(pageText, 10);
+    if (!Number.isSafeInteger(page) || page < 1) {
+      throw new DomainError('VALIDATION', 'page must be a positive integer.');
+    }
+  }
+
+  let limit = defaultLimit;
+  if (limitText) {
+    if (!POSITIVE_INT_PATTERN.test(limitText)) {
+      throw new DomainError('VALIDATION', `limit must be between 1 and ${maxLimit}.`);
+    }
+    limit = Number.parseInt(limitText, 10);
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > maxLimit) {
+      throw new DomainError('VALIDATION', `limit must be between 1 and ${maxLimit}.`);
+    }
+  }
+
+  return { page, limit };
 }

@@ -36,9 +36,12 @@ export function createCompanyController(
   return {
     async list(ctx) {
       const auth = requireAuthContext(ctx);
-      const query = ctx.url.searchParams.get('q') ?? undefined;
-      const archived = ctx.url.searchParams.get('archived') ?? undefined;
-      const items = await deps.listCompanies.execute(auth.userId, { query, archived });
+      const items = await deps.listCompanies.execute(auth.userId, {
+        query: ctx.url.searchParams.get('q') ?? undefined,
+        archived: ctx.url.searchParams.get('archived') ?? undefined,
+        page: ctx.url.searchParams.get('page') ?? undefined,
+        limit: ctx.url.searchParams.get('limit') ?? undefined
+      });
       sendJson(ctx.res, 200, items);
     },
 

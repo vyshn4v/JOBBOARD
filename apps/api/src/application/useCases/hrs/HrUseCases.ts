@@ -1,10 +1,16 @@
-import type { CreateHrContactInput, HrContactDto, UpdateHrContactInput } from '@jobboard/shared';
+import type {
+  CreateHrContactInput,
+  HrContactDto,
+  PaginatedResponseDto,
+  UpdateHrContactInput
+} from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
 import type { HrRepository } from '../../../domain/repositories/HrRepository.js';
 import {
   normalizeOptionalText,
   normalizeOptionalUrl,
-  normalizeRequiredText
+  normalizeRequiredText,
+  parseOptionalPagination
 } from '../../validation/inputValidators.js';
 
 const SIMPLE_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -43,8 +49,10 @@ export class ListHrContactsUseCase {
       companyId?: string | undefined;
       query?: string | undefined;
       archived?: string | undefined;
+      page?: string | undefined;
+      limit?: string | undefined;
     }
-  ): Promise<HrContactDto[]> {
+  ): Promise<HrContactDto[] | PaginatedResponseDto<HrContactDto>> {
     const normalizedFilters: { companyId?: string; query?: string; archived?: boolean } = {};
     const archived = normalizeOptionalText(filters?.archived);
     if (archived) {
@@ -60,6 +68,10 @@ export class ListHrContactsUseCase {
     }
     if (query) {
       normalizedFilters.query = query;
+    }
+    const pagination = parseOptionalPagination(filters?.page, filters?.limit);
+    if (pagination) {
+      return this.hrs.listPageByUser(userId, normalizedFilters, pagination);
     }
     return this.hrs.listByUser(userId, normalizedFilters);
   }

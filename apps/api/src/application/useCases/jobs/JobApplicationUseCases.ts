@@ -4,6 +4,7 @@ import {
   type CreateJobApplicationInput,
   type JobApplicationDetailDto,
   type JobApplicationListItemDto,
+  type PaginatedResponseDto,
   type UpdateJobApplicationInput
 } from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
@@ -17,7 +18,8 @@ import {
   normalizeOptionalText,
   normalizeOptionalUrl,
   normalizeRequiredHttpUrl,
-  normalizeRequiredText
+  normalizeRequiredText,
+  parseOptionalPagination
 } from '../../validation/inputValidators.js';
 import { normalizeCreateCompanyInput } from '../companies/CompanyUseCases.js';
 import { normalizeCreateHrInput } from '../hrs/HrUseCases.js';
@@ -34,8 +36,10 @@ export class ListJobApplicationsUseCase {
       query?: string | undefined;
       sort?: string | undefined;
       archived?: string | undefined;
+      page?: string | undefined;
+      limit?: string | undefined;
     }
-  ): Promise<JobApplicationListItemDto[]> {
+  ): Promise<JobApplicationListItemDto[] | PaginatedResponseDto<JobApplicationListItemDto>> {
     const filters: JobApplicationFilters = {};
 
     const archived = normalizeOptionalText(rawFilters?.archived);
@@ -70,6 +74,11 @@ export class ListJobApplicationsUseCase {
         throw new DomainError('VALIDATION', 'sort must be one of: recent, company, status.');
       }
       filters.sort = sort;
+    }
+
+    const pagination = parseOptionalPagination(rawFilters?.page, rawFilters?.limit);
+    if (pagination) {
+      return this.jobs.listPageByUser(userId, filters, pagination);
     }
 
     return this.jobs.listByUser(userId, filters);

@@ -43,7 +43,13 @@ export function createHackerNewsController(
   return {
     async getFeed(ctx) {
       requireAuthContext(ctx);
-      const feed = await deps.getFeed.execute();
+      const feed = await deps.getFeed.execute({
+        query: ctx.url.searchParams.get('q') ?? undefined,
+        digest: ctx.url.searchParams.get('digest') ?? undefined,
+        sort: ctx.url.searchParams.get('sort') ?? undefined,
+        page: ctx.url.searchParams.get('page') ?? undefined,
+        limit: ctx.url.searchParams.get('limit') ?? undefined
+      });
       sendJson(ctx.res, 200, feed);
     },
 

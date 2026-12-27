@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import {
   fetchHackerNewsEmailPreview,
   fetchHackerNewsFeed,
@@ -9,7 +9,11 @@ import {
 } from '../api/hackerNewsApi.js';
 import { DataTable, type DataTableColumn } from '../components/common/DataTable.js';
 import { ModalDialog } from '../components/common/ModalDialog.js';
-import { PaginationBar } from '../components/common/PaginationBar.js';
+import {
+  PaginationBar,
+  PerPageSelect,
+  formatPaginationSummary
+} from '../components/common/PaginationBar.js';
 import type {
   HackerNewsDigestStatusDto,
   HackerNewsEmailPreviewDto,
@@ -72,6 +76,8 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
   const [sortBy, setSortBy] = useState<SortOption>('rank');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
 
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewScope, setPreviewScope] = useState<'new' | 'frontPage'>('new');
@@ -81,76 +87,56 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
   const searchInputId = useId();
   const digestSelectId = useId();
   const sortSelectId = useId();
-  const perPageSelectId = useId();
 
-  const loadFeed = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      const data = await fetchHackerNewsFeed(signal);
-      setStories(data.stories);
-      setStatus(data.status);
-    } catch (error) {
-      if ((error as Error).name !== 'AbortError') {
-        setErrorMessage(
-          error instanceof Error ? error.message : 'Unable to load Hacker News.'
+  const loadFeed = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setErrorMessage(null);
+      try {
+        const data = await fetchHackerNewsFeed(
+          {
+            query: searchQuery,
+            digest: digestFilter,
+            sort: sortBy,
+            page,
+            limit
+          },
+          signal
         );
+        setStories(data.stories);
+        setStatus(data.status);
+        const nextTotal = data.total ?? data.stories.length;
+        const nextTotalPages = data.totalPages ?? Math.max(1, Math.ceil(nextTotal / limit));
+        setTotal(nextTotal);
+        setTotalPages(nextTotalPages);
+        if (data.page !== undefined && data.page !== page) {
+          setPage(data.page);
+        }
+      } catch (error) {
+        if ((error as Error).name !== 'AbortError') {
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Unable to load Hacker News.'
+          );
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
-    } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-      }
-    }
-  }, []);
+    },
+    [searchQuery, digestFilter, sortBy, page, limit]
+  );
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadFeed(controller.signal);
-    return () => controller.abort();
+    const timer = window.setTimeout(() => {
+      void loadFeed(controller.signal);
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [loadFeed]);
-
-  const visibleStories = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = stories.filter((story) => {
-      if (digestFilter === 'UNREAD' && story.isRead) {
-        return false;
-      }
-      if (digestFilter === 'READ' && !story.isRead) {
-        return false;
-      }
-      if (digestFilter === 'NEW' && !story.isNew) {
-        return false;
-      }
-      if (digestFilter === 'EMAILED' && story.isNew) {
-        return false;
-      }
-      if (q.length === 0) {
-        return true;
-      }
-      const haystack = [story.title, story.domain ?? '', story.author ?? '']
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(q);
-    });
-
-    if (sortBy === 'rank') {
-      return filtered;
-    }
-
-    return [...filtered].sort((a, b) => {
-      if (sortBy === 'points') {
-        return (b.points ?? -1) - (a.points ?? -1) || a.rank - b.rank;
-      }
-      return (b.commentsCount ?? -1) - (a.commentsCount ?? -1) || a.rank - b.rank;
-    });
-  }, [stories, searchQuery, digestFilter, sortBy]);
-
-  const totalPages = Math.max(1, Math.ceil(visibleStories.length / limit));
-  const currentPage = Math.min(page, totalPages);
-  const paginatedStories = useMemo(() => {
-    const start = (currentPage - 1) * limit;
-    return visibleStories.slice(start, start + limit);
-  }, [visibleStories, currentPage, limit]);
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 || digestFilter !== 'ALL' || sortBy !== 'rank';
@@ -167,8 +153,12 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
     setErrorMessage(null);
     try {
       const result = await syncHackerNewsFeed();
-      setStories(result.stories);
       setStatus(result.status);
+      if (page === 1) {
+        await loadFeed();
+      } else {
+        setPage(1);
+      }
       onNotify(
         `Synced ${result.fetchedCount} newest stories (${result.newCount} new for email).`
       );
@@ -277,6 +267,9 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
         ? await markHackerNewsUnread(story.hnId)
         : await markHackerNewsRead({ hnIds: [story.hnId] });
       setStatus(result.status);
+      if (digestFilter === 'UNREAD' || digestFilter === 'READ') {
+        await loadFeed();
+      }
     } catch (error) {
       applyReadStateLocally(story.hnId, previousReadAt);
       onNotify(
@@ -292,13 +285,8 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
     setMarkingAllRead(true);
     try {
       const result = await markHackerNewsRead({ markAll: true });
-      const nowIso = new Date().toISOString();
-      setStories((prev) =>
-        prev.map((item) =>
-          item.isRead ? item : { ...item, isRead: true, readAt: nowIso }
-        )
-      );
       setStatus(result.status);
+      await loadFeed();
       onNotify(
         result.updatedCount === 0
           ? 'All stories are already marked read.'
@@ -442,7 +430,7 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
             <button
               type="button"
               className="btn btn-outline btn-sm btn-block"
-              disabled={stories.length === 0}
+              disabled={(status?.totalTracked ?? 0) === 0}
               onClick={handleOpenPreview}
             >
               Preview email
@@ -481,30 +469,18 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
             <span className="count-text">
               {loading
                 ? 'Loading stories...'
-                : `${visibleStories.length} ${
-                    visibleStories.length === 1 ? 'story' : 'stories'
-                  }${hasActiveFilters ? ` (filtered from ${stories.length})` : ''}${
-                    status ? ` · ${status.unreadCount} unread` : ''
-                  }`}
+                : `${formatPaginationSummary('story', 'stories', total, page, limit, totalPages)}${
+                    hasActiveFilters && status ? ` (of ${status.totalTracked})` : ''
+                  }${status ? ` · ${status.unreadCount} unread` : ''}`}
             </span>
-            <div className="lc-per-page">
-              <label htmlFor={perPageSelectId} className="count-text">
-                Per page
-              </label>
-              <select
-                id={perPageSelectId}
-                className="lc-inline-select"
-                value={limit}
-                onChange={(event) => {
-                  setLimit(Number(event.target.value));
-                  setPage(1);
-                }}
-              >
-                <option value={10}>10</option>
-                <option value={20}>20</option>
-                <option value={50}>50</option>
-              </select>
-            </div>
+            <PerPageSelect
+              value={limit}
+              disabled={loading}
+              onChange={(nextLimit) => {
+                setLimit(nextLimit);
+                setPage(1);
+              }}
+            />
           </div>
 
           <DataTable
@@ -513,18 +489,18 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
             caption="Newest Hacker News submissions and email digest status"
             columns={TABLE_COLUMNS}
           >
-            {paginatedStories.length === 0 ? (
+            {stories.length === 0 ? (
               <tr>
                 <td colSpan={6} className="empty-cell">
                   {loading
                     ? 'Loading Hacker News newest stories...'
-                    : stories.length === 0
+                    : (status?.totalTracked ?? 0) === 0
                       ? 'No stories synced yet. Click "Refresh" to fetch the newest Hacker News submissions.'
                       : 'No stories match your current filters.'}
                 </td>
               </tr>
             ) : (
-              paginatedStories.map((story) => {
+              stories.map((story) => {
                 const commentsUrl = toSafeHttpUrl(story.commentsUrl, HN_NEWEST_URL);
                 const storyUrl = toSafeHttpUrl(story.url, commentsUrl);
                 const commentsLabel = formatCommentsLabel(story.commentsCount);
@@ -639,9 +615,9 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
           <div className="table-pagination-wrap">
             <PaginationBar
               ariaLabel="Hacker News pagination"
-              page={currentPage}
+              page={page}
               totalPages={totalPages}
-              total={visibleStories.length}
+              total={total}
               loading={loading}
               onPageChange={setPage}
             />
@@ -672,7 +648,7 @@ export function HackerNewsPage({ onNotify }: HackerNewsPageProps) {
                 aria-pressed={previewScope === 'frontPage'}
                 onClick={() => handleSwitchPreviewScope('frontPage')}
               >
-                All newest ({stories.length})
+                All newest ({status?.totalTracked ?? 0})
               </button>
             </div>
             <button

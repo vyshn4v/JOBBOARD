@@ -112,6 +112,20 @@ function setupDriveHarness(initialDriveFolderId: string | null, tokenExpired = f
         }
         return true;
       }),
+    listPageByUser: async (_uid, filters, pagination) => {
+      const matched = await resumes.listByUser(_uid, filters);
+      const total = matched.length;
+      const totalPages = Math.max(1, Math.ceil(total / pagination.limit));
+      const page = Math.min(Math.max(1, pagination.page), totalPages);
+      const start = (page - 1) * pagination.limit;
+      return {
+        items: matched.slice(start, start + pagination.limit),
+        total,
+        page,
+        limit: pagination.limit,
+        totalPages
+      };
+    },
     findById: async (_uid, id) => savedResumes.find((r) => r.id === id) ?? null,
     getMaxVersionByBaseFileName: async (_uid, baseFileName) => {
       let max = 0;

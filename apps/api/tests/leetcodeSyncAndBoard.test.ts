@@ -211,6 +211,20 @@ function createInMemoryLeetCodeRepo() {
         }
         return true;
       }),
+    listBoardPage: async (userId, filters, pagination) => {
+      const matched = await repo.listBoard(userId, filters);
+      const total = matched.length;
+      const totalPages = Math.max(1, Math.ceil(total / pagination.limit));
+      const page = Math.min(Math.max(1, pagination.page), totalPages);
+      const start = (page - 1) * pagination.limit;
+      return {
+        items: matched.slice(start, start + pagination.limit),
+        total,
+        page,
+        limit: pagination.limit,
+        totalPages
+      };
+    },
     upsertBoardQuestion: async (_userId, params: UpsertBoardQuestionParams) => {
       const existing = Array.from(board.values()).find((q) => q.titleSlug === params.titleSlug);
       const today = new Date().toISOString().slice(0, 10);

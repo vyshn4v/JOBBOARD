@@ -9,6 +9,8 @@ import type {
   HrContactDto,
   JobApplicationDetailDto,
   JobApplicationListItemDto,
+  PaginatedResponseDto,
+  PaginationParams,
   ResumeDto,
   UpdateJobApplicationInput
 } from '@jobboard/shared';
@@ -27,6 +29,20 @@ import type { AppEnv } from '../src/infrastructure/config/env.js';
 import { AesGcmCipher } from '../src/infrastructure/security/AesGcmCipher.js';
 import { CookieSigner } from '../src/infrastructure/security/CookieSigner.js';
 import { createAppServer } from '../src/interfaces/http/server.js';
+
+function paginateArray<T>(items: T[], pagination: PaginationParams): PaginatedResponseDto<T> {
+  const total = items.length;
+  const totalPages = Math.max(1, Math.ceil(total / pagination.limit));
+  const page = Math.min(Math.max(1, pagination.page), totalPages);
+  const start = (page - 1) * pagination.limit;
+  return {
+    items: items.slice(start, start + pagination.limit),
+    total,
+    page,
+    limit: pagination.limit,
+    totalPages
+  };
+}
 
 function createHttpPhase4Harness() {
   const env: AppEnv = {
@@ -93,6 +109,14 @@ function createHttpPhase4Harness() {
         const showArchived = filters?.archived === true;
         return (c.archivedAt !== null) === showArchived;
       }),
+    listPageByUser: async (_uid, filters, pagination) =>
+      paginateArray(
+        companiesList.filter((c) => {
+          const showArchived = filters.archived === true;
+          return (c.archivedAt !== null) === showArchived;
+        }),
+        pagination
+      ),
     findById: async (_uid, id) => companiesList.find((c) => c.id === id) ?? null,
     create: async (_uid, input: CreateCompanyInput) => {
       const id = `c0000000-0000-4000-8000-00000000000${companiesList.length + 1}`;
@@ -182,6 +206,17 @@ function createHttpPhase4Harness() {
         }
         return !filters?.companyId ? true : h.companyId === filters.companyId;
       }),
+    listPageByUser: async (_uid, filters, pagination) =>
+      paginateArray(
+        hrsList.filter((h) => {
+          const showArchived = filters.archived === true;
+          if ((h.archivedAt !== null) !== showArchived) {
+            return false;
+          }
+          return !filters.companyId ? true : h.companyId === filters.companyId;
+        }),
+        pagination
+      ),
     findById: async (_uid, id) => hrsList.find((h) => h.id === id) ?? null,
     create: async (_uid, input: CreateHrContactInput) => {
       const comp = input.companyId ? companiesList.find((c) => c.id === input.companyId) : null;
@@ -231,6 +266,21 @@ function createHttpPhase4Harness() {
         }
         return true;
       }),
+    listPageByUser: async (_uid, filters, pagination) =>
+      paginateArray(
+        resumesList.filter((r) => {
+          const showArchived = filters.archived === true;
+          if ((r.archivedAt !== null) !== showArchived) {
+            return false;
+          }
+          if (filters.query) {
+            const q = filters.query.toLowerCase();
+            return r.title.toLowerCase().includes(q) || r.fileName.toLowerCase().includes(q);
+          }
+          return true;
+        }),
+        pagination
+      ),
     findById: async (_uid, id) => resumesList.find((r) => r.id === id) ?? null,
     getMaxVersionByBaseFileName: async (_uid, baseFileName) => {
       let max = 0;
@@ -304,6 +354,8 @@ function createHttpPhase4Harness() {
       }
       return list;
     },
+    listPageByUser: async (_uid, filters, pagination) =>
+      paginateArray(await jobs.listByUser(_uid, filters), pagination),
     findDetailById: async (_uid, id) => jobsMap.get(id) ?? null,
     createAtomic: async (_uid, input: CreateJobApplicationInput) => {
       const comp = input.newCompany

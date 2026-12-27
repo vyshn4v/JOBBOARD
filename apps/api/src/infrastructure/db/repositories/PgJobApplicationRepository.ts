@@ -4,6 +4,8 @@ import type {
   HrContactDto,
   JobApplicationDetailDto,
   JobApplicationListItemDto,
+  PaginatedResponseDto,
+  PaginationParams,
   StatusHistoryEntryDto,
   UpdateJobApplicationInput
 } from '@jobboard/shared';
@@ -22,6 +24,7 @@ import {
   type PgQueryable
 } from '../pool.js';
 import {
+  computePagination,
   mapResumeRow,
   mapWebsiteRow,
   toIsoString,
@@ -340,15 +343,98 @@ async function insertJobHrLinks(
 
 function getOrderByClause(sort: JobApplicationFilters['sort'], archived?: boolean): string {
   if (sort === 'company') {
-    return 'ORDER BY c.name ASC, j.applied_at DESC, j.created_at DESC';
+    return 'ORDER BY c.name ASC, j.applied_at DESC, j.created_at DESC, j.id DESC';
   }
   if (sort === 'status') {
-    return 'ORDER BY j.status ASC, j.applied_at DESC, j.created_at DESC';
+    return 'ORDER BY j.status ASC, j.applied_at DESC, j.created_at DESC, j.id DESC';
   }
   if (archived) {
-    return 'ORDER BY j.archived_at DESC, j.applied_at DESC, j.created_at DESC';
+    return 'ORDER BY j.archived_at DESC, j.applied_at DESC, j.created_at DESC, j.id DESC';
   }
-  return 'ORDER BY j.applied_at DESC, j.created_at DESC';
+  return 'ORDER BY j.applied_at DESC, j.created_at DESC, j.id DESC';
+}
+
+const JOB_LIST_SELECT_COLUMNS = `
+  j.id,
+  j.job_title,
+  j.job_url,
+  j.status,
+  TO_CHAR(j.applied_at, 'YYYY-MM-DD') AS applied_at,
+  j.work_mode,
+  j.salary_range,
+  j.location,
+  j.company_id,
+  c.name AS company_name,
+  j.website_id,
+  w.url AS website_url,
+  COALESCE(
+    (
+      SELECT json_agg(
+        json_build_object(
+          'id', h.id,
+          'fullName', h.full_name,
+          'roleTitle', h.role_title,
+          'email', h.email
+        )
+        ORDER BY jah.is_primary DESC, h.full_name ASC
+      )
+      FROM job_application_hrs jah
+      INNER JOIN hr_contacts h ON h.id = jah.hr_contact_id
+      WHERE jah.job_application_id = j.id AND h.user_id = j.user_id
+    ),
+    '[]'::json
+  ) AS hr_contacts,
+  j.resume_id,
+  r.title AS resume_title,
+  r.version AS resume_version,
+  r.drive_url AS resume_drive_url,
+  j.archived_at,
+  j.created_at,
+  j.updated_at
+`;
+
+function buildJobListWhere(
+  userId: string,
+  filters?: JobApplicationFilters
+): { whereClause: string; params: unknown[]; isArchived: boolean } {
+  const params: unknown[] = [userId];
+  const isArchived = filters?.archived === true;
+  const whereParts = [
+    'j.user_id = $1',
+    isArchived ? 'j.archived_at IS NOT NULL' : 'j.archived_at IS NULL'
+  ];
+
+  if (filters?.status !== undefined) {
+    params.push(filters.status);
+    whereParts.push(`j.status = $${params.length}`);
+  }
+  if (filters?.companyId !== undefined) {
+    params.push(filters.companyId);
+    whereParts.push(`j.company_id = $${params.length}`);
+  }
+  if (filters?.query && filters.query.trim().length > 0) {
+    params.push(`%${filters.query.trim()}%`);
+    const idx = params.length;
+    whereParts.push(
+      `(
+        j.job_title ILIKE $${idx}
+        OR c.name ILIKE $${idx}
+        OR COALESCE(j.location, '') ILIKE $${idx}
+        OR COALESCE(j.job_url, '') ILIKE $${idx}
+        OR COALESCE(w.url, '') ILIKE $${idx}
+        OR EXISTS (
+          SELECT 1
+          FROM job_application_hrs jah2
+          INNER JOIN hr_contacts h2 ON h2.id = jah2.hr_contact_id
+          WHERE jah2.job_application_id = j.id
+            AND h2.user_id = j.user_id
+            AND (h2.full_name ILIKE $${idx} OR COALESCE(h2.email, '') ILIKE $${idx})
+        )
+      )`
+    );
+  }
+
+  return { whereClause: whereParts.join(' AND '), params, isArchived };
 }
 
 export class PgJobApplicationRepository implements JobApplicationRepository {
@@ -366,91 +452,75 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
     }
 
     const db = requirePool(this.pool);
-    const params: unknown[] = [userId];
-    const isArchived = filters?.archived === true;
-    const whereParts = [
-      'j.user_id = $1',
-      isArchived ? 'j.archived_at IS NOT NULL' : 'j.archived_at IS NULL'
-    ];
-
-    if (filters?.status !== undefined) {
-      params.push(filters.status);
-      whereParts.push(`j.status = $${params.length}`);
-    }
-    if (filters?.companyId !== undefined) {
-      params.push(filters.companyId);
-      whereParts.push(`j.company_id = $${params.length}`);
-    }
-    if (filters?.query && filters.query.trim().length > 0) {
-      params.push(`%${filters.query.trim()}%`);
-      const idx = params.length;
-      whereParts.push(
-        `(
-          j.job_title ILIKE $${idx}
-          OR c.name ILIKE $${idx}
-          OR COALESCE(j.location, '') ILIKE $${idx}
-          OR COALESCE(j.job_url, '') ILIKE $${idx}
-          OR COALESCE(w.url, '') ILIKE $${idx}
-          OR EXISTS (
-            SELECT 1
-            FROM job_application_hrs jah2
-            INNER JOIN hr_contacts h2 ON h2.id = jah2.hr_contact_id
-            WHERE jah2.job_application_id = j.id
-              AND h2.user_id = j.user_id
-              AND (h2.full_name ILIKE $${idx} OR COALESCE(h2.email, '') ILIKE $${idx})
-          )
-        )`
-      );
-    }
+    const { whereClause, params, isArchived } = buildJobListWhere(userId, filters);
 
     const result = await db.query<JobListRow>(
-      `SELECT
-         j.id,
-         j.job_title,
-         j.job_url,
-         j.status,
-         TO_CHAR(j.applied_at, 'YYYY-MM-DD') AS applied_at,
-         j.work_mode,
-         j.salary_range,
-         j.location,
-         j.company_id,
-         c.name AS company_name,
-         j.website_id,
-         w.url AS website_url,
-         COALESCE(
-           (
-             SELECT json_agg(
-               json_build_object(
-                 'id', h.id,
-                 'fullName', h.full_name,
-                 'roleTitle', h.role_title,
-                 'email', h.email
-               )
-               ORDER BY jah.is_primary DESC, h.full_name ASC
-             )
-             FROM job_application_hrs jah
-             INNER JOIN hr_contacts h ON h.id = jah.hr_contact_id
-             WHERE jah.job_application_id = j.id AND h.user_id = j.user_id
-           ),
-           '[]'::json
-         ) AS hr_contacts,
-         j.resume_id,
-         r.title AS resume_title,
-         r.version AS resume_version,
-         r.drive_url AS resume_drive_url,
-         j.archived_at,
-         j.created_at,
-         j.updated_at
+      `SELECT ${JOB_LIST_SELECT_COLUMNS}
        FROM job_applications j
        INNER JOIN companies c ON c.id = j.company_id
        LEFT JOIN company_websites w ON w.id = j.website_id
        LEFT JOIN resumes r ON r.id = j.resume_id
-       WHERE ${whereParts.join(' AND ')}
+       WHERE ${whereClause}
        ${getOrderByClause(filters?.sort, isArchived)}`,
       params
     );
 
     return result.rows.map(mapJobListRow);
+  }
+
+  async listPageByUser(
+    userId: string,
+    filters: JobApplicationFilters,
+    pagination: PaginationParams
+  ): Promise<PaginatedResponseDto<JobApplicationListItemDto>> {
+    if (!isUuid(userId) || (filters.companyId !== undefined && !isUuid(filters.companyId))) {
+      return {
+        items: [],
+        total: 0,
+        page: 1,
+        limit: pagination.limit,
+        totalPages: 1
+      };
+    }
+
+    const db = requirePool(this.pool);
+    const { whereClause, params, isArchived } = buildJobListWhere(userId, filters);
+    const countResult = await db.query<{ total_count: number }>(
+      `SELECT COUNT(*)::int AS total_count
+       FROM job_applications j
+       INNER JOIN companies c ON c.id = j.company_id
+       LEFT JOIN company_websites w ON w.id = j.website_id
+       WHERE ${whereClause}`,
+      params
+    );
+    const meta = computePagination(
+      Number(countResult.rows[0]?.total_count ?? 0),
+      pagination.page,
+      pagination.limit
+    );
+    const pageParams = [...params, meta.limit, meta.offset];
+    const limitIdx = params.length + 1;
+    const offsetIdx = params.length + 2;
+
+    const result = await db.query<JobListRow>(
+      `SELECT ${JOB_LIST_SELECT_COLUMNS}
+       FROM job_applications j
+       INNER JOIN companies c ON c.id = j.company_id
+       LEFT JOIN company_websites w ON w.id = j.website_id
+       LEFT JOIN resumes r ON r.id = j.resume_id
+       WHERE ${whereClause}
+       ${getOrderByClause(filters.sort, isArchived)}
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      pageParams
+    );
+
+    return {
+      items: result.rows.map(mapJobListRow),
+      total: meta.total,
+      page: meta.page,
+      limit: meta.limit,
+      totalPages: meta.totalPages
+    };
   }
 
   async findDetailById(userId: string, jobId: string): Promise<JobApplicationDetailDto | null> {

@@ -3,9 +3,40 @@ import {
   type CreateDriveUploadSessionInput,
   type CreateResumeInput,
   type DriveUploadSessionDto,
+  type PaginatedResponseDto,
   type ResumeDto
 } from '../types/index.js';
 import { apiRequest } from './client.js';
+
+export type ResumeSortOption = 'recent' | 'title' | 'version' | 'apps';
+
+export interface ResumeQueryParams {
+  query?: string;
+  archived?: boolean;
+  sort?: ResumeSortOption;
+  page?: number;
+  limit?: number;
+}
+
+function buildResumesQueryString(filters?: ResumeQueryParams): string {
+  const params = new URLSearchParams();
+  if (filters?.archived) {
+    params.set('archived', 'true');
+  }
+  if (filters?.query && filters.query.trim().length > 0) {
+    params.set('q', filters.query.trim());
+  }
+  if (filters?.sort) {
+    params.set('sort', filters.sort);
+  }
+  if (filters?.page) {
+    params.set('page', String(filters.page));
+  }
+  if (filters?.limit) {
+    params.set('limit', String(filters.limit));
+  }
+  return params.toString() ? `?${params.toString()}` : '';
+}
 
 export interface DriveUploadedFileResponse {
   id: string;
@@ -33,18 +64,23 @@ export function inferResumeMimeType(file: File): string {
 }
 
 export function fetchResumes(
-  filters?: { query?: string; archived?: boolean },
+  filters?: ResumeQueryParams,
   signal?: AbortSignal
 ): Promise<ResumeDto[]> {
-  const params = new URLSearchParams();
-  if (filters?.archived) {
-    params.set('archived', 'true');
-  }
-  if (filters?.query && filters.query.trim().length > 0) {
-    params.set('q', filters.query.trim());
-  }
-  const suffix = params.toString() ? `?${params.toString()}` : '';
-  return apiRequest<ResumeDto[]>(`/api/resumes${suffix}`, signal ? { signal } : {});
+  return apiRequest<ResumeDto[]>(
+    `/api/resumes${buildResumesQueryString(filters)}`,
+    signal ? { signal } : {}
+  );
+}
+
+export function fetchResumesPage(
+  filters: ResumeQueryParams & { page: number; limit: number },
+  signal?: AbortSignal
+): Promise<PaginatedResponseDto<ResumeDto>> {
+  return apiRequest<PaginatedResponseDto<ResumeDto>>(
+    `/api/resumes${buildResumesQueryString(filters)}`,
+    signal ? { signal } : {}
+  );
 }
 
 export function createResumeUploadSession(

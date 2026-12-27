@@ -1,11 +1,15 @@
-import type { CreateResumeInput, ResumeDto } from '@jobboard/shared';
+import type { CreateResumeInput, PaginatedResponseDto, ResumeDto } from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
-import type { ResumeRepository } from '../../../domain/repositories/ResumeRepository.js';
+import type {
+  ResumeListFilters,
+  ResumeRepository
+} from '../../../domain/repositories/ResumeRepository.js';
 import type { DriveStoragePort } from '../../../domain/services/DriveStoragePort.js';
 import {
   normalizeOptionalText,
   normalizeRequiredHttpUrl,
-  normalizeRequiredText
+  normalizeRequiredText,
+  parseOptionalPagination
 } from '../../validation/inputValidators.js';
 import type { ResolveGoogleAccessTokenUseCase } from '../auth/ResolveGoogleAccessTokenUseCase.js';
 import {
@@ -117,9 +121,15 @@ export class ListResumesUseCase {
 
   async execute(
     userId: string,
-    rawFilters?: { query?: string | undefined; archived?: string | undefined }
-  ): Promise<ResumeDto[]> {
-    const filters: { query?: string; archived?: boolean } = {};
+    rawFilters?: {
+      query?: string | undefined;
+      archived?: string | undefined;
+      sort?: string | undefined;
+      page?: string | undefined;
+      limit?: string | undefined;
+    }
+  ): Promise<ResumeDto[] | PaginatedResponseDto<ResumeDto>> {
+    const filters: ResumeListFilters = {};
     const archived = normalizeOptionalText(rawFilters?.archived);
     if (archived) {
       if (archived !== 'true' && archived !== 'false') {
@@ -130,6 +140,17 @@ export class ListResumesUseCase {
     const normalizedQuery = normalizeOptionalText(rawFilters?.query);
     if (normalizedQuery) {
       filters.query = normalizedQuery;
+    }
+    const sort = normalizeOptionalText(rawFilters?.sort);
+    if (sort) {
+      if (sort !== 'recent' && sort !== 'title' && sort !== 'version' && sort !== 'apps') {
+        throw new DomainError('VALIDATION', 'sort must be one of: recent, title, version, apps.');
+      }
+      filters.sort = sort;
+    }
+    const pagination = parseOptionalPagination(rawFilters?.page, rawFilters?.limit);
+    if (pagination) {
+      return this.resumes.listPageByUser(userId, filters, pagination);
     }
     return this.resumes.listByUser(userId, filters);
   }

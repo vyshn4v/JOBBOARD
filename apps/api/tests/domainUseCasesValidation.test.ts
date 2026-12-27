@@ -99,6 +99,10 @@ test('Company, Website, and HR use cases validate inputs and map NOT_FOUND clean
       capturedCompanyArchivedFilter = filters?.archived;
       return [];
     },
+    listPageByUser: async (_uid, filters, pagination) => {
+      capturedCompanyArchivedFilter = filters.archived;
+      return { items: [], total: 0, page: 1, limit: pagination.limit, totalPages: 1 };
+    },
     findById: async () => null,
     create: async (_uid, input) => ({ ...dummyCompany, name: input.name }),
     update: async () => null,
@@ -114,6 +118,10 @@ test('Company, Website, and HR use cases validate inputs and map NOT_FOUND clean
     listByUser: async (_uid, filters) => {
       capturedHrArchivedFilter = filters?.archived;
       return [];
+    },
+    listPageByUser: async (_uid, filters, pagination) => {
+      capturedHrArchivedFilter = filters.archived;
+      return { items: [], total: 0, page: 1, limit: pagination.limit, totalPages: 1 };
     },
     findById: async () => null,
     create: async (_uid, input) => ({ ...dummyHr, fullName: input.fullName }),
@@ -202,6 +210,10 @@ test('Job application use cases enforce status, date, company XOR, and resume ru
       capturedArchivedFilter = filters?.archived;
       return [];
     },
+    listPageByUser: async (_uid, filters, pagination) => {
+      capturedArchivedFilter = filters.archived;
+      return { items: [], total: 0, page: 1, limit: pagination.limit, totalPages: 1 };
+    },
     findDetailById: async () => null,
     createAtomic: async (_uid, input) => {
       capturedInput = input;
@@ -239,6 +251,13 @@ test('Job application use cases enforce status, date, company XOR, and resume ru
 
   const resumesRepo: ResumeRepository = {
     listByUser: async () => [],
+    listPageByUser: async (_uid, _filters, pagination) => ({
+      items: [],
+      total: 0,
+      page: 1,
+      limit: pagination.limit,
+      totalPages: 1
+    }),
     findById: async () => null,
     getMaxVersionByBaseFileName: async () => 0,
     create: async () => dummyResume,

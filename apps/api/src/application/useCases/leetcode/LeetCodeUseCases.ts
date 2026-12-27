@@ -14,6 +14,7 @@ import {
   type LeetCodeTagDto,
   type LeetCodeTagOptionDto,
   type LeetCodeTrack,
+  type PaginatedResponseDto,
   type SaveLeetCodeQuestionInput,
   type UpdateLeetCodeQuestionInput
 } from '@jobboard/shared';
@@ -28,7 +29,8 @@ import type {
 import type { LeetCodeCatalogPort } from '../../../domain/services/LeetCodeCatalogPort.js';
 import {
   normalizeOptionalText,
-  normalizeRequiredText
+  normalizeRequiredText,
+  parseOptionalPagination
 } from '../../validation/inputValidators.js';
 
 export const DEFAULT_CATALOG_STALE_MS = 6 * 60 * 60 * 1000;
@@ -271,8 +273,10 @@ export class ListLeetCodeBoardUseCase {
       track?: string | undefined;
       status?: string | undefined;
       sort?: string | undefined;
+      page?: string | undefined;
+      limit?: string | undefined;
     }
-  ): Promise<LeetCodeQuestionDto[]> {
+  ): Promise<LeetCodeQuestionDto[] | PaginatedResponseDto<LeetCodeQuestionDto>> {
     const filters: LeetCodeBoardFilters = {};
     const query = normalizeOptionalText(rawFilters?.query);
     if (query) {
@@ -314,6 +318,11 @@ export class ListLeetCodeBoardUseCase {
         throw new DomainError('VALIDATION', 'Invalid sort filter.');
       }
       filters.sort = sort;
+    }
+
+    const pagination = parseOptionalPagination(rawFilters?.page, rawFilters?.limit);
+    if (pagination) {
+      return this.repo.listBoardPage(userId, filters, pagination);
     }
 
     return this.repo.listBoard(userId, filters);

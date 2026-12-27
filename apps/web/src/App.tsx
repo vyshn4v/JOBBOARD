@@ -284,7 +284,6 @@ export function App() {
           />
         ) : route.view === 'companies' ? (
           <CompaniesPage
-            companies={companies}
             onNavigate={navigate}
             onRefresh={refreshSharedData}
             onNotify={notify}
@@ -300,7 +299,6 @@ export function App() {
         ) : route.view === 'hrs' ? (
           <HrContactsPage
             companies={companies}
-            hrs={hrs}
             onNavigate={navigate}
             onRefresh={refreshSharedData}
             onNotify={notify}
@@ -315,7 +313,6 @@ export function App() {
           />
         ) : route.view === 'resumes' ? (
           <ResumesPage
-            resumes={resumes}
             onRefresh={refreshSharedData}
             onNotify={notify}
           />

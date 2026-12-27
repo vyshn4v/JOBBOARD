@@ -12,6 +12,8 @@ import type {
   LeetCodeTagOptionDto,
   LeetCodeTrack,
   LeetCodeUrgency,
+  PaginatedResponseDto,
+  PaginationParams,
   UpdateLeetCodeQuestionInput
 } from '@jobboard/shared';
 import type { Pool } from 'pg';
@@ -24,7 +26,7 @@ import type {
   UpsertBoardQuestionParams
 } from '../../../domain/repositories/LeetCodeRepository.js';
 import { isUuid, requirePool } from '../pool.js';
-import { toIsoString } from './pgRowMappers.js';
+import { computePagination, toIsoString } from './pgRowMappers.js';
 
 interface SyncMetaRow {
   catalog_count: number;
@@ -197,11 +199,11 @@ function mapSyncMetaRow(
 function getBoardOrderBy(sort: LeetCodeBoardFilters['sort']): string {
   switch (sort) {
     case 'solved':
-      return 'ORDER BY solved_at DESC NULLS LAST, updated_at DESC';
+      return 'ORDER BY solved_at DESC NULLS LAST, updated_at DESC, id DESC';
     case 'difficulty':
-      return `ORDER BY CASE difficulty WHEN 'EASY' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END ASC, title ASC`;
+      return `ORDER BY CASE difficulty WHEN 'EASY' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END ASC, title ASC, id DESC`;
     case 'title':
-      return 'ORDER BY LOWER(title) ASC';
+      return 'ORDER BY LOWER(title) ASC, id DESC';
     case 'recent':
     default:
       return `ORDER BY (status = 'SOLVED') ASC,
@@ -211,8 +213,42 @@ function getBoardOrderBy(sort: LeetCodeBoardFilters['sort']): string {
         END DESC,
         solved_at DESC NULLS LAST,
         updated_at DESC,
-        created_at DESC`;
+        created_at DESC,
+        id DESC`;
   }
+}
+
+function buildBoardWhere(
+  userId: string,
+  filters: LeetCodeBoardFilters
+): { whereClause: string; params: unknown[] } {
+  const params: unknown[] = [userId];
+  const whereParts = ['user_id = $1'];
+
+  if (filters.query && filters.query.trim().length > 0) {
+    params.push(`%${filters.query.trim()}%`);
+    const idx = params.length;
+    whereParts.push(
+      `(title ILIKE $${idx} OR title_slug ILIKE $${idx} OR COALESCE(frontend_question_id, '') ILIKE $${idx} OR COALESCE(notes, '') ILIKE $${idx})`
+    );
+  }
+
+  if (filters.difficulty) {
+    params.push(filters.difficulty);
+    whereParts.push(`difficulty = $${params.length}`);
+  }
+
+  if (filters.track) {
+    params.push(filters.track);
+    whereParts.push(`track = $${params.length}`);
+  }
+
+  if (filters.status) {
+    params.push(filters.status);
+    whereParts.push(`status = $${params.length}`);
+  }
+
+  return { whereClause: whereParts.join(' AND '), params };
 }
 
 export class PgLeetCodeRepository implements LeetCodeRepository {
@@ -410,18 +446,18 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
       params.push(trimmed);
       const exactIdx = params.length;
       whereParts.push(
-        `(c.title ILIKE $${likeIdx} OR c.title_slug ILIKE $${likeIdx} OR c.frontend_question_id = $${exactIdx})`
+        `(c.title ILIKE ${likeIdx} OR c.title_slug ILIKE ${likeIdx} OR c.frontend_question_id = ${exactIdx})`
       );
     }
 
     if (filters.difficulty) {
       params.push(filters.difficulty);
-      whereParts.push(`c.difficulty = $${params.length}`);
+      whereParts.push(`c.difficulty = ${params.length}`);
     }
 
     if (filters.track) {
       params.push(filters.track);
-      whereParts.push(`c.track = $${params.length}`);
+      whereParts.push(`c.track = ${params.length}`);
     }
 
     if (filters.tag && filters.tag.trim().length > 0) {
@@ -439,8 +475,8 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
           SELECT 1
           FROM leetcode_catalog_questions c2,
                jsonb_array_elements(c2.topic_tags) AS t2
-          WHERE LOWER(t2->>'slug') = $${exactSlugIdx}
-             OR LOWER(t2->>'name') = $${exactLowerIdx}
+          WHERE LOWER(t2->>'slug') = ${exactSlugIdx}
+             OR LOWER(t2->>'name') = ${exactLowerIdx}
         ) AS has_exact
       ) `;
       whereParts.push(
@@ -449,10 +485,10 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
            FROM jsonb_array_elements(c.topic_tags) AS t,
                 exact_tag_match m
            WHERE CASE
-             WHEN m.has_exact THEN LOWER(t->>'slug') = $${exactSlugIdx} OR LOWER(t->>'name') = $${exactLowerIdx}
-             ELSE t->>'slug' ILIKE $${likeTagIdx}
-               OR t->>'name' ILIKE $${likeTagIdx}
-               OR REPLACE(t->>'slug', '-', ' ') ILIKE $${likeTagIdx}
+             WHEN m.has_exact THEN LOWER(t->>'slug') = ${exactSlugIdx} OR LOWER(t->>'name') = ${exactLowerIdx}
+             ELSE t->>'slug' ILIKE ${likeTagIdx}
+               OR t->>'name' ILIKE ${likeTagIdx}
+               OR REPLACE(t->>'slug', '-', ' ') ILIKE ${likeTagIdx}
            END
          )`
       );
@@ -486,7 +522,7 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
          ${whereClause}
          ORDER BY NULLIF(REGEXP_REPLACE(c.frontend_question_id, '[^0-9]', '', 'g'), '')::int ASC NULLS LAST,
                   c.title ASC
-         LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+         LIMIT ${limitIdx} OFFSET ${offsetIdx}`,
         params
       ),
       this.findActiveUnsolvedQuestion(userId)
@@ -658,40 +694,66 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
       return [];
     }
     const db = requirePool(this.pool);
-    const params: unknown[] = [userId];
-    const whereParts = ['user_id = $1'];
-
-    if (filters.query && filters.query.trim().length > 0) {
-      params.push(`%${filters.query.trim()}%`);
-      const idx = params.length;
-      whereParts.push(
-        `(title ILIKE $${idx} OR title_slug ILIKE $${idx} OR COALESCE(frontend_question_id, '') ILIKE $${idx} OR COALESCE(notes, '') ILIKE $${idx})`
-      );
-    }
-
-    if (filters.difficulty) {
-      params.push(filters.difficulty);
-      whereParts.push(`difficulty = $${params.length}`);
-    }
-
-    if (filters.track) {
-      params.push(filters.track);
-      whereParts.push(`track = $${params.length}`);
-    }
-
-    if (filters.status) {
-      params.push(filters.status);
-      whereParts.push(`status = $${params.length}`);
-    }
+    const { whereClause, params } = buildBoardWhere(userId, filters);
 
     const result = await db.query<BoardRow>(
       `SELECT ${BOARD_SELECT_COLUMNS}
        FROM leetcode_questions
-       WHERE ${whereParts.join(' AND ')}
+       WHERE ${whereClause}
        ${getBoardOrderBy(filters.sort)}`,
       params
     );
     return result.rows.map(mapBoardRow);
+  }
+
+  async listBoardPage(
+    userId: string,
+    filters: LeetCodeBoardFilters,
+    pagination: PaginationParams
+  ): Promise<PaginatedResponseDto<LeetCodeQuestionDto>> {
+    if (!isUuid(userId)) {
+      return {
+        items: [],
+        total: 0,
+        page: 1,
+        limit: pagination.limit,
+        totalPages: 1
+      };
+    }
+
+    const db = requirePool(this.pool);
+    const { whereClause, params } = buildBoardWhere(userId, filters);
+    const countResult = await db.query<{ total_count: number }>(
+      `SELECT COUNT(*)::int AS total_count
+       FROM leetcode_questions
+       WHERE ${whereClause}`,
+      params
+    );
+    const meta = computePagination(
+      Number(countResult.rows[0]?.total_count ?? 0),
+      pagination.page,
+      pagination.limit
+    );
+    const pageParams = [...params, meta.limit, meta.offset];
+    const limitIdx = params.length + 1;
+    const offsetIdx = params.length + 2;
+
+    const result = await db.query<BoardRow>(
+      `SELECT ${BOARD_SELECT_COLUMNS}
+       FROM leetcode_questions
+       WHERE ${whereClause}
+       ${getBoardOrderBy(filters.sort)}
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      pageParams
+    );
+
+    return {
+      items: result.rows.map(mapBoardRow),
+      total: meta.total,
+      page: meta.page,
+      limit: meta.limit,
+      totalPages: meta.totalPages
+    };
   }
 
   async upsertBoardQuestion(

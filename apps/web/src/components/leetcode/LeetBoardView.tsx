@@ -10,6 +10,11 @@ import {
 } from '../../types/index.js';
 import { DataTable, type DataTableColumn } from '../common/DataTable.js';
 import {
+  PaginationBar,
+  PerPageSelect,
+  formatPaginationSummary
+} from '../common/PaginationBar.js';
+import {
   DifficultyBadge,
   TrackBadge,
   UrgencyDateBadge,
@@ -35,10 +40,14 @@ interface LeetBoardFiltersState {
   difficulty: LeetCodeDifficulty | 'ALL';
   status: LeetCodeStatus | 'ALL';
   sort: LeetCodeBoardSort;
+  page: number;
+  limit: number;
 }
 
 interface LeetBoardViewProps {
   questions: LeetCodeQuestionDto[];
+  total: number;
+  totalPages: number;
   loading: boolean;
   errorMessage: string | null;
   busyId: string | null;
@@ -52,6 +61,8 @@ interface LeetBoardViewProps {
 
 export function LeetBoardView({
   questions,
+  total,
+  totalPages,
   loading,
   errorMessage,
   busyId,
@@ -101,7 +112,7 @@ export function LeetBoardView({
                   placeholder="Title, #id, or notes"
                   value={filters.query}
                   onChange={(event) =>
-                    onFiltersChange({ ...filters, query: event.target.value })
+                    onFiltersChange({ ...filters, query: event.target.value, page: 1 })
                   }
                 />
               </div>
@@ -118,7 +129,8 @@ export function LeetBoardView({
                 onChange={(event) =>
                   onFiltersChange({
                     ...filters,
-                    track: event.target.value as LeetCodeTrack | 'ALL'
+                    track: event.target.value as LeetCodeTrack | 'ALL',
+                    page: 1
                   })
                 }
               >
@@ -142,7 +154,8 @@ export function LeetBoardView({
                 onChange={(event) =>
                   onFiltersChange({
                     ...filters,
-                    difficulty: event.target.value as LeetCodeDifficulty | 'ALL'
+                    difficulty: event.target.value as LeetCodeDifficulty | 'ALL',
+                    page: 1
                   })
                 }
               >
@@ -166,7 +179,8 @@ export function LeetBoardView({
                 onChange={(event) =>
                   onFiltersChange({
                     ...filters,
-                    status: event.target.value as LeetCodeStatus | 'ALL'
+                    status: event.target.value as LeetCodeStatus | 'ALL',
+                    page: 1
                   })
                 }
               >
@@ -190,7 +204,8 @@ export function LeetBoardView({
                 onChange={(event) =>
                   onFiltersChange({
                     ...filters,
-                    sort: event.target.value as LeetCodeBoardSort
+                    sort: event.target.value as LeetCodeBoardSort,
+                    page: 1
                   })
                 }
               >
@@ -209,7 +224,9 @@ export function LeetBoardView({
                     track: 'ALL',
                     difficulty: 'ALL',
                     status: 'ALL',
-                    sort: 'recent'
+                    sort: 'recent',
+                    page: 1,
+                    limit: filters.limit
                   })
                 }
               >
@@ -227,13 +244,27 @@ export function LeetBoardView({
           </div>
         ) : null}
 
-        <div className="table-meta-bar">
+        <div className="table-meta-bar lc-meta-wrap">
           <span className="count-text">
             {loading
               ? 'Loading LeetBoard...'
-              : `${questions.length} ${questions.length === 1 ? 'question' : 'questions'} in LeetBoard`}
+              : `${formatPaginationSummary(
+                  'question',
+                  'questions',
+                  total,
+                  filters.page,
+                  filters.limit,
+                  totalPages
+                )} in LeetBoard`}
           </span>
           <div className="action-cell-group">
+            <PerPageSelect
+              value={filters.limit}
+              disabled={loading}
+              onChange={(nextLimit) =>
+                onFiltersChange({ ...filters, limit: nextLimit, page: 1 })
+              }
+            />
             <button
               type="button"
               className="btn btn-outline btn-sm"
@@ -335,6 +366,17 @@ export function LeetBoardView({
             })
           )}
         </DataTable>
+
+        <div className="table-pagination-wrap">
+          <PaginationBar
+            ariaLabel="LeetBoard pagination"
+            page={filters.page}
+            totalPages={totalPages}
+            total={total}
+            loading={loading}
+            onPageChange={(nextPage) => onFiltersChange({ ...filters, page: nextPage })}
+          />
+        </div>
       </div>
     </div>
   );

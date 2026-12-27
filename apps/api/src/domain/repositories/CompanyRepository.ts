@@ -1,10 +1,23 @@
-import type { CompanyDto, CreateCompanyInput, UpdateCompanyInput } from '@jobboard/shared';
+import type {
+  CompanyDto,
+  CreateCompanyInput,
+  PaginatedResponseDto,
+  PaginationParams,
+  UpdateCompanyInput
+} from '@jobboard/shared';
+
+export interface CompanyListFilters {
+  query?: string;
+  archived?: boolean;
+}
 
 export interface CompanyRepository {
-  listByUser(
+  listByUser(userId: string, filters?: CompanyListFilters): Promise<CompanyDto[]>;
+  listPageByUser(
     userId: string,
-    filters?: { query?: string; archived?: boolean }
-  ): Promise<CompanyDto[]>;
+    filters: CompanyListFilters,
+    pagination: PaginationParams
+  ): Promise<PaginatedResponseDto<CompanyDto>>;
   findById(userId: string, companyId: string): Promise<CompanyDto | null>;
   create(userId: string, input: CreateCompanyInput): Promise<CompanyDto>;
   update(userId: string, companyId: string, input: UpdateCompanyInput): Promise<CompanyDto | null>;

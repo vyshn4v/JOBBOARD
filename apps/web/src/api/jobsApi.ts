@@ -3,20 +3,22 @@ import type {
   CreateJobApplicationInput,
   JobApplicationDetailDto,
   JobApplicationListItemDto,
+  PaginatedResponseDto,
   UpdateJobApplicationInput
 } from '../types/index.js';
 import { apiRequest } from './client.js';
 
-export function fetchJobApplications(
-  filters?: {
-    status?: string;
-    companyId?: string;
-    query?: string;
-    sort?: string;
-    archived?: boolean;
-  },
-  signal?: AbortSignal
-): Promise<JobApplicationListItemDto[]> {
+export interface JobApplicationQueryParams {
+  status?: string;
+  companyId?: string;
+  query?: string;
+  sort?: string;
+  archived?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+function buildJobsQueryString(filters?: JobApplicationQueryParams): string {
   const params = new URLSearchParams();
   if (filters?.archived) {
     params.set('archived', 'true');
@@ -33,9 +35,31 @@ export function fetchJobApplications(
   if (filters?.sort) {
     params.set('sort', filters.sort);
   }
-  const suffix = params.toString() ? `?${params.toString()}` : '';
+  if (filters?.page) {
+    params.set('page', String(filters.page));
+  }
+  if (filters?.limit) {
+    params.set('limit', String(filters.limit));
+  }
+  return params.toString() ? `?${params.toString()}` : '';
+}
+
+export function fetchJobApplications(
+  filters?: JobApplicationQueryParams,
+  signal?: AbortSignal
+): Promise<JobApplicationListItemDto[]> {
   return apiRequest<JobApplicationListItemDto[]>(
-    `/api/jobs${suffix}`,
+    `/api/jobs${buildJobsQueryString(filters)}`,
+    signal ? { signal } : {}
+  );
+}
+
+export function fetchJobApplicationsPage(
+  filters: JobApplicationQueryParams & { page: number; limit: number },
+  signal?: AbortSignal
+): Promise<PaginatedResponseDto<JobApplicationListItemDto>> {
+  return apiRequest<PaginatedResponseDto<JobApplicationListItemDto>>(
+    `/api/jobs${buildJobsQueryString(filters)}`,
     signal ? { signal } : {}
   );
 }

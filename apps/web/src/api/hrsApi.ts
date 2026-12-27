@@ -1,26 +1,57 @@
 import type {
   CreateHrContactInput,
   HrContactDto,
+  PaginatedResponseDto,
   UpdateHrContactInput
 } from '../types/index.js';
 import { apiRequest } from './client.js';
 
-export function fetchHrContacts(
-  filters?: { companyId?: string; query?: string; archived?: boolean },
-  signal?: AbortSignal
-): Promise<HrContactDto[]> {
+export interface HrQueryParams {
+  companyId?: string;
+  query?: string;
+  archived?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+function buildHrsQueryString(filters?: HrQueryParams): string {
   const params = new URLSearchParams();
   if (filters?.archived) {
     params.set('archived', 'true');
   }
-  if (filters?.companyId) {
+  if (filters?.companyId && filters.companyId !== 'ALL') {
     params.set('companyId', filters.companyId);
   }
   if (filters?.query && filters.query.trim().length > 0) {
     params.set('q', filters.query.trim());
   }
-  const suffix = params.toString() ? `?${params.toString()}` : '';
-  return apiRequest<HrContactDto[]>(`/api/hrs${suffix}`, signal ? { signal } : {});
+  if (filters?.page) {
+    params.set('page', String(filters.page));
+  }
+  if (filters?.limit) {
+    params.set('limit', String(filters.limit));
+  }
+  return params.toString() ? `?${params.toString()}` : '';
+}
+
+export function fetchHrContacts(
+  filters?: HrQueryParams,
+  signal?: AbortSignal
+): Promise<HrContactDto[]> {
+  return apiRequest<HrContactDto[]>(
+    `/api/hrs${buildHrsQueryString(filters)}`,
+    signal ? { signal } : {}
+  );
+}
+
+export function fetchHrContactsPage(
+  filters: HrQueryParams & { page: number; limit: number },
+  signal?: AbortSignal
+): Promise<PaginatedResponseDto<HrContactDto>> {
+  return apiRequest<PaginatedResponseDto<HrContactDto>>(
+    `/api/hrs${buildHrsQueryString(filters)}`,
+    signal ? { signal } : {}
+  );
 }
 
 export function fetchHrContact(hrId: string, signal?: AbortSignal): Promise<HrContactDto> {

@@ -10,6 +10,8 @@ import type {
   LeetCodeTagDto,
   LeetCodeTagOptionDto,
   LeetCodeTrack,
+  PaginatedResponseDto,
+  PaginationParams,
   UpdateLeetCodeQuestionInput
 } from '@jobboard/shared';
 import type { LeetCodeCatalogEntry } from '../entities/LeetCodeQuestion.js';
@@ -69,6 +71,11 @@ export interface LeetCodeRepository {
   findActiveUnsolvedQuestion(userId: string): Promise<LeetCodeActiveQuestionSummaryDto | null>;
   getDashboard(userId: string, staleThresholdMs: number): Promise<LeetCodeDashboardDto>;
   listBoard(userId: string, filters: LeetCodeBoardFilters): Promise<LeetCodeQuestionDto[]>;
+  listBoardPage(
+    userId: string,
+    filters: LeetCodeBoardFilters,
+    pagination: PaginationParams
+  ): Promise<PaginatedResponseDto<LeetCodeQuestionDto>>;
   upsertBoardQuestion(
     userId: string,
     params: UpsertBoardQuestionParams

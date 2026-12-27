@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react';
-import { fetchCompanies, setCompanyArchived } from '../api/companiesApi.js';
-import { fetchHrContacts, setHrContactArchived } from '../api/hrsApi.js';
-import { fetchJobApplications, setJobApplicationArchived } from '../api/jobsApi.js';
-import { fetchResumes, setResumeArchived } from '../api/resumesApi.js';
+import { useCallback, useEffect, useState } from 'react';
+import { fetchCompaniesPage, setCompanyArchived } from '../api/companiesApi.js';
+import { fetchHrContactsPage, setHrContactArchived } from '../api/hrsApi.js';
+import { fetchJobApplicationsPage, setJobApplicationArchived } from '../api/jobsApi.js';
+import { fetchResumesPage, setResumeArchived } from '../api/resumesApi.js';
 import { DataTable, type DataTableColumn } from '../components/common/DataTable.js';
+import {
+  PaginationBar,
+  PerPageSelect,
+  formatPaginationSummary
+} from '../components/common/PaginationBar.js';
 import { StatusBadge } from '../components/common/StatusBadge.js';
 import {
   APPLICATION_STATUSES,
@@ -77,93 +82,239 @@ export function ArchivePage({
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [companyFilter, setCompanyFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState<'recent' | 'company' | 'status'>('recent');
+
+  const [jobsPage, setJobsPage] = useState(1);
+  const [jobsLimit, setJobsLimit] = useState(10);
   const [archivedJobs, setArchivedJobs] = useState<JobApplicationListItemDto[]>([]);
-  const [archivedCompanies, setArchivedCompanies] = useState<CompanyDto[]>([]);
+  const [jobsTotal, setJobsTotal] = useState(0);
+  const [jobsTotalPages, setJobsTotalPages] = useState(1);
+  const [jobsLoading, setJobsLoading] = useState(true);
+
+  const [hrsPage, setHrsPage] = useState(1);
+  const [hrsLimit, setHrsLimit] = useState(10);
   const [archivedHrs, setArchivedHrs] = useState<HrContactDto[]>([]);
+  const [hrsTotal, setHrsTotal] = useState(0);
+  const [hrsTotalPages, setHrsTotalPages] = useState(1);
+  const [hrsLoading, setHrsLoading] = useState(true);
+
+  const [companiesPage, setCompaniesPage] = useState(1);
+  const [companiesLimit, setCompaniesLimit] = useState(10);
+  const [archivedCompanies, setArchivedCompanies] = useState<CompanyDto[]>([]);
+  const [companiesTotal, setCompaniesTotal] = useState(0);
+  const [companiesTotalPages, setCompaniesTotalPages] = useState(1);
+  const [companiesLoading, setCompaniesLoading] = useState(true);
+
+  const [resumesPage, setResumesPage] = useState(1);
+  const [resumesLimit, setResumesLimit] = useState(10);
   const [archivedResumes, setArchivedResumes] = useState<ResumeDto[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [resumesTotal, setResumesTotal] = useState(0);
+  const [resumesTotalPages, setResumesTotalPages] = useState(1);
+  const [resumesLoading, setResumesLoading] = useState(true);
+
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [restoringKey, setRestoringKey] = useState<string | null>(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      setLoading(true);
-      setErrorMessage(null);
+  const loadJobs = useCallback(
+    async (signal?: AbortSignal) => {
+      setJobsLoading(true);
       try {
-        const [jobs, archivedCompanyRows, hrs, resumes] = await Promise.all([
-          fetchJobApplications(
-            {
-              status: statusFilter,
-              companyId: companyFilter,
-              query: searchQuery,
-              sort: sortBy,
-              archived: true
-            },
-            controller.signal
-          ),
-          fetchCompanies(
-            {
-              archived: true,
-              query: searchQuery
-            },
-            controller.signal
-          ),
-          fetchHrContacts(
-            {
-              archived: true,
-              query: searchQuery,
-              ...(companyFilter !== 'ALL' ? { companyId: companyFilter } : {})
-            },
-            controller.signal
-          ),
-          fetchResumes(
-            {
-              archived: true,
-              query: searchQuery
-            },
-            controller.signal
-          )
-        ]);
-        setArchivedJobs(jobs);
-        setArchivedCompanies(
-          companyFilter === 'ALL'
-            ? archivedCompanyRows
-            : archivedCompanyRows.filter((c) => c.id === companyFilter)
+        const res = await fetchJobApplicationsPage(
+          {
+            status: statusFilter,
+            companyId: companyFilter,
+            query: searchQuery,
+            sort: sortBy,
+            archived: true,
+            page: jobsPage,
+            limit: jobsLimit
+          },
+          signal
         );
-        setArchivedHrs(hrs);
-        setArchivedResumes(resumes);
+        setArchivedJobs(res.items);
+        setJobsTotal(res.total);
+        setJobsTotalPages(res.totalPages);
+        if (res.page !== jobsPage) {
+          setJobsPage(res.page);
+        }
       } catch (error) {
-        if (!controller.signal.aborted) {
+        if (!signal?.aborted) {
           setErrorMessage(
-            error instanceof Error ? error.message : 'Unable to load archived items.'
+            error instanceof Error ? error.message : 'Unable to load archived applications.'
           );
         }
       } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
+        if (!signal?.aborted) {
+          setJobsLoading(false);
         }
       }
-    }, 120);
+    },
+    [statusFilter, companyFilter, searchQuery, sortBy, jobsPage, jobsLimit]
+  );
 
+  const loadHrs = useCallback(
+    async (signal?: AbortSignal) => {
+      setHrsLoading(true);
+      try {
+        const res = await fetchHrContactsPage(
+          {
+            archived: true,
+            query: searchQuery,
+            companyId: companyFilter,
+            page: hrsPage,
+            limit: hrsLimit
+          },
+          signal
+        );
+        setArchivedHrs(res.items);
+        setHrsTotal(res.total);
+        setHrsTotalPages(res.totalPages);
+        if (res.page !== hrsPage) {
+          setHrsPage(res.page);
+        }
+      } catch (error) {
+        if (!signal?.aborted) {
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Unable to load archived HR contacts.'
+          );
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setHrsLoading(false);
+        }
+      }
+    },
+    [searchQuery, companyFilter, hrsPage, hrsLimit]
+  );
+
+  const loadCompanies = useCallback(
+    async (signal?: AbortSignal) => {
+      setCompaniesLoading(true);
+      try {
+        const res = await fetchCompaniesPage(
+          {
+            archived: true,
+            query: searchQuery,
+            page: companiesPage,
+            limit: companiesLimit
+          },
+          signal
+        );
+        setArchivedCompanies(res.items);
+        setCompaniesTotal(res.total);
+        setCompaniesTotalPages(res.totalPages);
+        if (res.page !== companiesPage) {
+          setCompaniesPage(res.page);
+        }
+      } catch (error) {
+        if (!signal?.aborted) {
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Unable to load archived companies.'
+          );
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setCompaniesLoading(false);
+        }
+      }
+    },
+    [searchQuery, companiesPage, companiesLimit]
+  );
+
+  const loadResumes = useCallback(
+    async (signal?: AbortSignal) => {
+      setResumesLoading(true);
+      try {
+        const res = await fetchResumesPage(
+          {
+            archived: true,
+            query: searchQuery,
+            page: resumesPage,
+            limit: resumesLimit
+          },
+          signal
+        );
+        setArchivedResumes(res.items);
+        setResumesTotal(res.total);
+        setResumesTotalPages(res.totalPages);
+        if (res.page !== resumesPage) {
+          setResumesPage(res.page);
+        }
+      } catch (error) {
+        if (!signal?.aborted) {
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Unable to load archived resumes.'
+          );
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setResumesLoading(false);
+        }
+      }
+    },
+    [searchQuery, resumesPage, resumesLimit]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      setErrorMessage(null);
+      void loadJobs(controller.signal);
+    }, 120);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [searchQuery, statusFilter, companyFilter, sortBy]);
+  }, [loadJobs]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void loadHrs(controller.signal);
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadHrs]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void loadCompanies(controller.signal);
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadCompanies]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void loadResumes(controller.signal);
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadResumes]);
 
   const handleResetFilters = () => {
     setSearchQuery('');
     setStatusFilter('ALL');
     setCompanyFilter('ALL');
     setSortBy('recent');
+    setJobsPage(1);
+    setHrsPage(1);
+    setCompaniesPage(1);
+    setResumesPage(1);
   };
 
   const handleRestoreJob = async (job: JobApplicationListItemDto) => {
     setRestoringKey(`job:${job.id}`);
     try {
       await setJobApplicationArchived(job.id, false);
-      setArchivedJobs((prev) => prev.filter((item) => item.id !== job.id));
+      await loadJobs();
       onNotify(`Restored ${job.jobTitle} to applications.`);
     } catch (error) {
       onNotify(
@@ -179,8 +330,7 @@ export function ArchivePage({
     setRestoringKey(`hr:${hr.id}`);
     try {
       await setHrContactArchived(hr.id, false);
-      setArchivedHrs((prev) => prev.filter((item) => item.id !== hr.id));
-      await onRefreshShared();
+      await Promise.all([loadHrs(), onRefreshShared()]);
       onNotify(`Restored ${hr.fullName} to HR contacts.`);
     } catch (error) {
       onNotify(
@@ -196,8 +346,7 @@ export function ArchivePage({
     setRestoringKey(`company:${company.id}`);
     try {
       await setCompanyArchived(company.id, false);
-      setArchivedCompanies((prev) => prev.filter((item) => item.id !== company.id));
-      await onRefreshShared();
+      await Promise.all([loadCompanies(), onRefreshShared()]);
       onNotify(`Restored ${company.name} to companies.`);
     } catch (error) {
       onNotify(
@@ -213,8 +362,7 @@ export function ArchivePage({
     setRestoringKey(`resume:${resume.id}`);
     try {
       await setResumeArchived(resume.id, false);
-      setArchivedResumes((prev) => prev.filter((item) => item.id !== resume.id));
-      await onRefreshShared();
+      await Promise.all([loadResumes(), onRefreshShared()]);
       onNotify(`Restored ${resume.title} (v${resume.version}) to resumes.`);
     } catch (error) {
       onNotify(
@@ -281,7 +429,13 @@ export function ArchivePage({
                     spellCheck={false}
                     placeholder="Search role, company, or HR"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setJobsPage(1);
+                      setHrsPage(1);
+                      setCompaniesPage(1);
+                      setResumesPage(1);
+                    }}
                   />
                 </div>
               </div>
@@ -297,7 +451,10 @@ export function ArchivePage({
                     name="status"
                     className="stripe-select"
                     value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
+                    onChange={(e) => {
+                      setStatusFilter(e.target.value);
+                      setJobsPage(1);
+                    }}
                   >
                     <option value="ALL">Status: All</option>
                     {APPLICATION_STATUSES.map((status) => (
@@ -315,7 +472,11 @@ export function ArchivePage({
                     name="companyId"
                     className="stripe-select"
                     value={companyFilter}
-                    onChange={(e) => setCompanyFilter(e.target.value)}
+                    onChange={(e) => {
+                      setCompanyFilter(e.target.value);
+                      setJobsPage(1);
+                      setHrsPage(1);
+                    }}
                   >
                     <option value="ALL">Company: All</option>
                     {companies.map((company) => (
@@ -333,9 +494,10 @@ export function ArchivePage({
                     name="sort"
                     className="stripe-select"
                     value={sortBy}
-                    onChange={(e) =>
-                      setSortBy(e.target.value as 'recent' | 'company' | 'status')
-                    }
+                    onChange={(e) => {
+                      setSortBy(e.target.value as 'recent' | 'company' | 'status');
+                      setJobsPage(1);
+                    }}
                   >
                     <option value="recent">Sort: Recent archived</option>
                     <option value="company">Sort: Company name</option>
@@ -362,13 +524,30 @@ export function ArchivePage({
             </div>
           ) : null}
 
-          <div className="table-meta-bar">
+          <div className="table-meta-bar lc-meta-wrap">
             <h2 className="table-meta-heading">Archived applications</h2>
-            <span className="count-text">
-              {loading
-                ? 'Loading...'
-                : `${archivedJobs.length} ${archivedJobs.length === 1 ? 'application' : 'applications'}`}
-            </span>
+            <div className="action-cell-group">
+              <span className="count-text">
+                {jobsLoading
+                  ? 'Loading...'
+                  : formatPaginationSummary(
+                      'application',
+                      'applications',
+                      jobsTotal,
+                      jobsPage,
+                      jobsLimit,
+                      jobsTotalPages
+                    )}
+              </span>
+              <PerPageSelect
+                value={jobsLimit}
+                disabled={jobsLoading}
+                onChange={(nextLimit) => {
+                  setJobsLimit(nextLimit);
+                  setJobsPage(1);
+                }}
+              />
+            </div>
           </div>
 
           <DataTable
@@ -377,7 +556,7 @@ export function ArchivePage({
             caption="Archived job applications"
             columns={JOB_COLUMNS}
           >
-            {!loading && archivedJobs.length === 0 ? (
+            {!jobsLoading && archivedJobs.length === 0 ? (
               <tr>
                 <td colSpan={9} className="empty-cell">
                   No archived applications match the current filters.
@@ -488,13 +667,41 @@ export function ArchivePage({
             )}
           </DataTable>
 
-          <div className="table-meta-bar archive-section-head">
+          <div className="table-pagination-wrap">
+            <PaginationBar
+              ariaLabel="Archived applications pagination"
+              page={jobsPage}
+              totalPages={jobsTotalPages}
+              total={jobsTotal}
+              loading={jobsLoading}
+              onPageChange={setJobsPage}
+            />
+          </div>
+
+          <div className="table-meta-bar archive-section-head lc-meta-wrap">
             <h2 className="table-meta-heading">Archived HR contacts</h2>
-            <span className="count-text">
-              {loading
-                ? 'Loading...'
-                : `${archivedHrs.length} ${archivedHrs.length === 1 ? 'contact' : 'contacts'}`}
-            </span>
+            <div className="action-cell-group">
+              <span className="count-text">
+                {hrsLoading
+                  ? 'Loading...'
+                  : formatPaginationSummary(
+                      'contact',
+                      'contacts',
+                      hrsTotal,
+                      hrsPage,
+                      hrsLimit,
+                      hrsTotalPages
+                    )}
+              </span>
+              <PerPageSelect
+                value={hrsLimit}
+                disabled={hrsLoading}
+                onChange={(nextLimit) => {
+                  setHrsLimit(nextLimit);
+                  setHrsPage(1);
+                }}
+              />
+            </div>
           </div>
 
           <DataTable
@@ -503,7 +710,7 @@ export function ArchivePage({
             caption="Archived HR contacts"
             columns={HR_COLUMNS}
           >
-            {!loading && archivedHrs.length === 0 ? (
+            {!hrsLoading && archivedHrs.length === 0 ? (
               <tr>
                 <td colSpan={8} className="empty-cell">
                   No archived HR contacts match the current filters.
@@ -580,13 +787,41 @@ export function ArchivePage({
             )}
           </DataTable>
 
-          <div className="table-meta-bar archive-section-head">
+          <div className="table-pagination-wrap">
+            <PaginationBar
+              ariaLabel="Archived HR contacts pagination"
+              page={hrsPage}
+              totalPages={hrsTotalPages}
+              total={hrsTotal}
+              loading={hrsLoading}
+              onPageChange={setHrsPage}
+            />
+          </div>
+
+          <div className="table-meta-bar archive-section-head lc-meta-wrap">
             <h2 className="table-meta-heading">Archived companies</h2>
-            <span className="count-text">
-              {loading
-                ? 'Loading...'
-                : `${archivedCompanies.length} ${archivedCompanies.length === 1 ? 'company' : 'companies'}`}
-            </span>
+            <div className="action-cell-group">
+              <span className="count-text">
+                {companiesLoading
+                  ? 'Loading...'
+                  : formatPaginationSummary(
+                      'company',
+                      'companies',
+                      companiesTotal,
+                      companiesPage,
+                      companiesLimit,
+                      companiesTotalPages
+                    )}
+              </span>
+              <PerPageSelect
+                value={companiesLimit}
+                disabled={companiesLoading}
+                onChange={(nextLimit) => {
+                  setCompaniesLimit(nextLimit);
+                  setCompaniesPage(1);
+                }}
+              />
+            </div>
           </div>
 
           <DataTable
@@ -595,7 +830,7 @@ export function ArchivePage({
             caption="Archived companies"
             columns={COMPANY_COLUMNS}
           >
-            {!loading && archivedCompanies.length === 0 ? (
+            {!companiesLoading && archivedCompanies.length === 0 ? (
               <tr>
                 <td colSpan={7} className="empty-cell">
                   No archived companies match the current filters.
@@ -664,13 +899,41 @@ export function ArchivePage({
             )}
           </DataTable>
 
-          <div className="table-meta-bar archive-section-head">
+          <div className="table-pagination-wrap">
+            <PaginationBar
+              ariaLabel="Archived companies pagination"
+              page={companiesPage}
+              totalPages={companiesTotalPages}
+              total={companiesTotal}
+              loading={companiesLoading}
+              onPageChange={setCompaniesPage}
+            />
+          </div>
+
+          <div className="table-meta-bar archive-section-head lc-meta-wrap">
             <h2 className="table-meta-heading">Archived resumes</h2>
-            <span className="count-text">
-              {loading
-                ? 'Loading...'
-                : `${archivedResumes.length} ${archivedResumes.length === 1 ? 'resume' : 'resumes'}`}
-            </span>
+            <div className="action-cell-group">
+              <span className="count-text">
+                {resumesLoading
+                  ? 'Loading...'
+                  : formatPaginationSummary(
+                      'resume',
+                      'resumes',
+                      resumesTotal,
+                      resumesPage,
+                      resumesLimit,
+                      resumesTotalPages
+                    )}
+              </span>
+              <PerPageSelect
+                value={resumesLimit}
+                disabled={resumesLoading}
+                onChange={(nextLimit) => {
+                  setResumesLimit(nextLimit);
+                  setResumesPage(1);
+                }}
+              />
+            </div>
           </div>
 
           <DataTable
@@ -679,7 +942,7 @@ export function ArchivePage({
             caption="Archived resumes"
             columns={RESUME_COLUMNS}
           >
-            {!loading && archivedResumes.length === 0 ? (
+            {!resumesLoading && archivedResumes.length === 0 ? (
               <tr>
                 <td colSpan={7} className="empty-cell">
                   No archived resumes match the current filters.
@@ -729,6 +992,17 @@ export function ArchivePage({
               ))
             )}
           </DataTable>
+
+          <div className="table-pagination-wrap">
+            <PaginationBar
+              ariaLabel="Archived resumes pagination"
+              page={resumesPage}
+              totalPages={resumesTotalPages}
+              total={resumesTotal}
+              loading={resumesLoading}
+              onPageChange={setResumesPage}
+            />
+          </div>
         </div>
       </div>
     </section>

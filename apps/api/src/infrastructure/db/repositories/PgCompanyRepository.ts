@@ -1,6 +1,15 @@
-import type { CompanyDto, CreateCompanyInput, UpdateCompanyInput } from '@jobboard/shared';
+import type {
+  CompanyDto,
+  CreateCompanyInput,
+  PaginatedResponseDto,
+  PaginationParams,
+  UpdateCompanyInput
+} from '@jobboard/shared';
 import type { Pool } from 'pg';
-import type { CompanyRepository } from '../../../domain/repositories/CompanyRepository.js';
+import type {
+  CompanyListFilters,
+  CompanyRepository
+} from '../../../domain/repositories/CompanyRepository.js';
 import {
   isUuid,
   requirePool,
@@ -8,7 +17,12 @@ import {
   withTransaction,
   type PgQueryable
 } from '../pool.js';
-import { mapWebsiteRow, toIsoString, type WebsiteRowLike } from './pgRowMappers.js';
+import {
+  computePagination,
+  mapWebsiteRow,
+  toIsoString,
+  type WebsiteRowLike
+} from './pgRowMappers.js';
 
 interface CompanyDtoRow {
   id: string;
@@ -99,44 +113,113 @@ async function queryCompanyById(
   return row ? mapCompanyRow(row) : null;
 }
 
+function buildCompanyWhere(
+  userId: string,
+  filters?: CompanyListFilters
+): { whereClause: string; params: unknown[]; isArchived: boolean } {
+  const params: unknown[] = [userId];
+  const isArchived = filters?.archived === true;
+  const whereParts = [
+    'c.user_id = $1',
+    isArchived ? 'c.archived_at IS NOT NULL' : 'c.archived_at IS NULL'
+  ];
+
+  if (filters?.query && filters.query.trim().length > 0) {
+    params.push(`%${filters.query.trim()}%`);
+    const idx = params.length;
+    whereParts.push(
+      `(
+        c.name ILIKE $${idx}
+        OR COALESCE(c.industry, '') ILIKE $${idx}
+        OR COALESCE(c.location, '') ILIKE $${idx}
+        OR EXISTS (
+          SELECT 1
+          FROM company_websites w2
+          WHERE w2.company_id = c.id AND w2.user_id = c.user_id AND w2.url ILIKE $${idx}
+        )
+      )`
+    );
+  }
+
+  return { whereClause: whereParts.join(' AND '), params, isArchived };
+}
+
+function getCompanyOrderBy(isArchived: boolean): string {
+  return isArchived
+    ? 'ORDER BY c.archived_at DESC, c.name ASC, c.created_at DESC, c.id ASC'
+    : 'ORDER BY c.name ASC, c.created_at DESC, c.id ASC';
+}
+
 export class PgCompanyRepository implements CompanyRepository {
   constructor(private readonly pool: Pool | null) {}
 
   async listByUser(
     userId: string,
-    filters?: { query?: string; archived?: boolean }
+    filters?: CompanyListFilters
   ): Promise<CompanyDto[]> {
     if (!isUuid(userId)) {
       return [];
     }
     const db = requirePool(this.pool);
-    const params: unknown[] = [userId];
-    const isArchived = filters?.archived === true;
-    const whereParts = [
-      'c.user_id = $1',
-      isArchived ? 'c.archived_at IS NOT NULL' : 'c.archived_at IS NULL'
-    ];
-
-    if (filters?.query && filters.query.trim().length > 0) {
-      params.push(`%${filters.query.trim()}%`);
-      const idx = params.length;
-      whereParts.push(
-        `(c.name ILIKE $${idx} OR COALESCE(c.industry, '') ILIKE $${idx} OR COALESCE(c.location, '') ILIKE $${idx})`
-      );
-    }
-
-    const orderBy = isArchived
-      ? 'ORDER BY c.archived_at DESC, c.name ASC, c.created_at DESC'
-      : 'ORDER BY c.name ASC, c.created_at DESC';
+    const { whereClause, params, isArchived } = buildCompanyWhere(userId, filters);
 
     const result = await db.query<CompanyDtoRow>(
       `${COMPANY_SELECT_SQL}
-       WHERE ${whereParts.join(' AND ')}
-       ${orderBy}`,
+       WHERE ${whereClause}
+       ${getCompanyOrderBy(isArchived)}`,
       params
     );
 
     return result.rows.map(mapCompanyRow);
+  }
+
+  async listPageByUser(
+    userId: string,
+    filters: CompanyListFilters,
+    pagination: PaginationParams
+  ): Promise<PaginatedResponseDto<CompanyDto>> {
+    if (!isUuid(userId)) {
+      return {
+        items: [],
+        total: 0,
+        page: 1,
+        limit: pagination.limit,
+        totalPages: 1
+      };
+    }
+
+    const db = requirePool(this.pool);
+    const { whereClause, params, isArchived } = buildCompanyWhere(userId, filters);
+    const countResult = await db.query<{ total_count: number }>(
+      `SELECT COUNT(*)::int AS total_count
+       FROM companies c
+       WHERE ${whereClause}`,
+      params
+    );
+    const meta = computePagination(
+      Number(countResult.rows[0]?.total_count ?? 0),
+      pagination.page,
+      pagination.limit
+    );
+    const pageParams = [...params, meta.limit, meta.offset];
+    const limitIdx = params.length + 1;
+    const offsetIdx = params.length + 2;
+
+    const result = await db.query<CompanyDtoRow>(
+      `${COMPANY_SELECT_SQL}
+       WHERE ${whereClause}
+       ${getCompanyOrderBy(isArchived)}
+       LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      pageParams
+    );
+
+    return {
+      items: result.rows.map(mapCompanyRow),
+      total: meta.total,
+      page: meta.page,
+      limit: meta.limit,
+      totalPages: meta.totalPages
+    };
   }
 
   async findById(userId: string, companyId: string): Promise<CompanyDto | null> {

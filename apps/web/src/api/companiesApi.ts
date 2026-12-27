@@ -3,14 +3,19 @@ import type {
   CompanyWebsiteDto,
   CreateCompanyInput,
   CreateWebsiteInput,
+  PaginatedResponseDto,
   UpdateCompanyInput
 } from '../types/index.js';
 import { apiRequest } from './client.js';
 
-export function fetchCompanies(
-  filters?: { query?: string; archived?: boolean },
-  signal?: AbortSignal
-): Promise<CompanyDto[]> {
+export interface CompanyQueryParams {
+  query?: string;
+  archived?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+function buildCompaniesQueryString(filters?: CompanyQueryParams): string {
   const params = new URLSearchParams();
   if (filters?.archived) {
     params.set('archived', 'true');
@@ -18,8 +23,33 @@ export function fetchCompanies(
   if (filters?.query && filters.query.trim().length > 0) {
     params.set('q', filters.query.trim());
   }
-  const suffix = params.toString() ? `?${params.toString()}` : '';
-  return apiRequest<CompanyDto[]>(`/api/companies${suffix}`, signal ? { signal } : {});
+  if (filters?.page) {
+    params.set('page', String(filters.page));
+  }
+  if (filters?.limit) {
+    params.set('limit', String(filters.limit));
+  }
+  return params.toString() ? `?${params.toString()}` : '';
+}
+
+export function fetchCompanies(
+  filters?: CompanyQueryParams,
+  signal?: AbortSignal
+): Promise<CompanyDto[]> {
+  return apiRequest<CompanyDto[]>(
+    `/api/companies${buildCompaniesQueryString(filters)}`,
+    signal ? { signal } : {}
+  );
+}
+
+export function fetchCompaniesPage(
+  filters: CompanyQueryParams & { page: number; limit: number },
+  signal?: AbortSignal
+): Promise<PaginatedResponseDto<CompanyDto>> {
+  return apiRequest<PaginatedResponseDto<CompanyDto>>(
+    `/api/companies${buildCompaniesQueryString(filters)}`,
+    signal ? { signal } : {}
+  );
 }
 
 export function fetchCompany(companyId: string, signal?: AbortSignal): Promise<CompanyDto> {

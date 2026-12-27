@@ -34,10 +34,13 @@ export function createHrController(deps: HrControllerDependencies): HrController
   return {
     async list(ctx) {
       const auth = requireAuthContext(ctx);
-      const companyId = ctx.url.searchParams.get('companyId') ?? undefined;
-      const query = ctx.url.searchParams.get('q') ?? undefined;
-      const archived = ctx.url.searchParams.get('archived') ?? undefined;
-      const items = await deps.listHrs.execute(auth.userId, { companyId, query, archived });
+      const items = await deps.listHrs.execute(auth.userId, {
+        companyId: ctx.url.searchParams.get('companyId') ?? undefined,
+        query: ctx.url.searchParams.get('q') ?? undefined,
+        archived: ctx.url.searchParams.get('archived') ?? undefined,
+        page: ctx.url.searchParams.get('page') ?? undefined,
+        limit: ctx.url.searchParams.get('limit') ?? undefined
+      });
       sendJson(ctx.res, 200, items);
     },
 

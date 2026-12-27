@@ -69,3 +69,29 @@ export function mapResumeRow(row: ResumeRowLike): ResumeDto {
     createdAt: toIsoString(row.createdAt ?? row.created_at ?? new Date())
   };
 }
+
+export interface ComputedPagination {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  offset: number;
+}
+
+export function computePagination(
+  total: number,
+  requestedPage: number,
+  limit: number
+): ComputedPagination {
+  const safeTotal = Math.max(0, Number.isFinite(total) ? Math.floor(total) : 0);
+  const safeLimit = Math.max(1, Math.floor(limit));
+  const totalPages = Math.max(1, Math.ceil(safeTotal / safeLimit));
+  const page = Math.min(Math.max(1, Math.floor(requestedPage)), totalPages);
+  return {
+    total: safeTotal,
+    page,
+    limit: safeLimit,
+    totalPages,
+    offset: (page - 1) * safeLimit
+  };
+}

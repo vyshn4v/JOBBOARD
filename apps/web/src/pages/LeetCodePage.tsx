@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import {
-  fetchLeetCodeBoard,
+  fetchLeetCodeBoardPage,
   fetchLeetCodeDashboard,
   fetchLeetCodeTags,
   importSolvedLeetCodeBatch,
@@ -68,6 +68,8 @@ export function LeetCodePage({ activeTab, onNavigate, onNotify }: LeetCodePagePr
   const [dashboardError, setDashboardError] = useState<string | null>(null);
 
   const [boardItems, setBoardItems] = useState<LeetCodeQuestionDto[]>([]);
+  const [boardTotal, setBoardTotal] = useState(0);
+  const [boardTotalPages, setBoardTotalPages] = useState(1);
   const [boardLoading, setBoardLoading] = useState(false);
   const [boardError, setBoardError] = useState<string | null>(null);
   const [boardFilters, setBoardFilters] = useState<{
@@ -76,12 +78,16 @@ export function LeetCodePage({ activeTab, onNavigate, onNotify }: LeetCodePagePr
     difficulty: LeetCodeDifficulty | 'ALL';
     status: LeetCodeStatus | 'ALL';
     sort: LeetCodeBoardSort;
+    page: number;
+    limit: number;
   }>({
     query: '',
     track: 'ALL',
     difficulty: 'ALL',
     status: 'ALL',
-    sort: 'recent'
+    sort: 'recent',
+    page: 1,
+    limit: 10
   });
 
   const [searchResponse, setSearchResponse] = useState<LeetCodeSearchResponseDto | null>(null);
@@ -130,8 +136,15 @@ export function LeetCodePage({ activeTab, onNavigate, onNotify }: LeetCodePagePr
       setBoardLoading(true);
       setBoardError(null);
       try {
-        const items = await fetchLeetCodeBoard(boardFilters, signal);
-        setBoardItems(items);
+        const res = await fetchLeetCodeBoardPage(boardFilters, signal);
+        setBoardItems(res.items);
+        setBoardTotal(res.total);
+        setBoardTotalPages(res.totalPages);
+        if (res.page !== boardFilters.page) {
+          setBoardFilters((prev) =>
+            prev.page === res.page ? prev : { ...prev, page: res.page }
+          );
+        }
       } catch (error) {
         if ((error as Error).name !== 'AbortError') {
           setBoardError(
@@ -139,7 +152,9 @@ export function LeetCodePage({ activeTab, onNavigate, onNotify }: LeetCodePagePr
           );
         }
       } finally {
-        setBoardLoading(false);
+        if (!signal?.aborted) {
+          setBoardLoading(false);
+        }
       }
     },
     [boardFilters]
@@ -191,8 +206,13 @@ export function LeetCodePage({ activeTab, onNavigate, onNotify }: LeetCodePagePr
       return;
     }
     const controller = new AbortController();
-    void loadBoard(controller.signal);
-    return () => controller.abort();
+    const timer = window.setTimeout(() => {
+      void loadBoard(controller.signal);
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [activeTab, loadBoard]);
 
   useEffect(() => {
@@ -463,6 +483,8 @@ export function LeetCodePage({ activeTab, onNavigate, onNotify }: LeetCodePagePr
         ) : activeTab === 'board' ? (
           <LeetBoardView
             questions={boardItems}
+            total={boardTotal}
+            totalPages={boardTotalPages}
             loading={boardLoading}
             errorMessage={boardError}
             busyId={busyQuestionId}

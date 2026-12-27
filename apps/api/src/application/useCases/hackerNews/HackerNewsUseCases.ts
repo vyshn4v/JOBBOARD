@@ -12,9 +12,17 @@ import type {
   HackerNewsStory
 } from '../../../domain/entities/HackerNews.js';
 import { DomainError } from '../../../domain/errors/DomainError.js';
-import type { HackerNewsRepository } from '../../../domain/repositories/HackerNewsRepository.js';
+import type {
+  HackerNewsDigestFilter,
+  HackerNewsRepository,
+  HackerNewsSort
+} from '../../../domain/repositories/HackerNewsRepository.js';
 import type { EmailSenderPort } from '../../../domain/services/EmailSenderPort.js';
 import type { HackerNewsFeedPort } from '../../../domain/services/HackerNewsFeedPort.js';
+import {
+  normalizeOptionalText,
+  parseOptionalPagination
+} from '../../validation/inputValidators.js';
 import {
   buildHackerNewsItemUrl,
   HN_NEWEST_URL,
@@ -159,6 +167,36 @@ function defaultSleep(ms: number): Promise<void> {
   });
 }
 
+export interface GetHackerNewsFeedQuery {
+  query?: string | undefined;
+  digest?: string | undefined;
+  sort?: string | undefined;
+  page?: string | undefined;
+  limit?: string | undefined;
+}
+
+function normalizeHnDigestFilter(raw: string | undefined): HackerNewsDigestFilter | undefined {
+  const value = normalizeOptionalText(raw)?.toUpperCase();
+  if (!value || value === 'ALL') {
+    return undefined;
+  }
+  if (value === 'UNREAD' || value === 'READ' || value === 'NEW' || value === 'EMAILED') {
+    return value;
+  }
+  throw new DomainError('VALIDATION', 'digest must be one of: ALL, UNREAD, READ, NEW, EMAILED.');
+}
+
+function normalizeHnSort(raw: string | undefined): HackerNewsSort | undefined {
+  const value = normalizeOptionalText(raw);
+  if (!value) {
+    return undefined;
+  }
+  if (value === 'rank' || value === 'points' || value === 'comments') {
+    return value;
+  }
+  throw new DomainError('VALIDATION', 'sort must be one of: rank, points, comments.');
+}
+
 export class GetHackerNewsFeedUseCase {
   constructor(
     private readonly repository: HackerNewsRepository,
@@ -166,7 +204,31 @@ export class GetHackerNewsFeedUseCase {
     private readonly config: HackerNewsScheduleConfig
   ) {}
 
-  async execute(): Promise<HackerNewsFeedResponseDto> {
+  async execute(rawQuery?: GetHackerNewsFeedQuery): Promise<HackerNewsFeedResponseDto> {
+    const query = normalizeOptionalText(rawQuery?.query) ?? undefined;
+    const digest = normalizeHnDigestFilter(rawQuery?.digest);
+    const sort = normalizeHnSort(rawQuery?.sort);
+    const pagination = parseOptionalPagination(rawQuery?.page, rawQuery?.limit);
+    const hasFilterOrPagination =
+      pagination !== undefined || query !== undefined || digest !== undefined || sort !== undefined;
+
+    if (hasFilterOrPagination) {
+      const effectivePagination = pagination ?? { page: 1, limit: 10 };
+      const [pageData, state] = await Promise.all([
+        this.repository.listStoriesPage({ query, digest, sort }, effectivePagination),
+        this.repository.getDigestState()
+      ]);
+
+      return {
+        stories: pageData.items.map(mapStoryToDto),
+        status: mapStatusToDto(state, this.config, this.emailSender.isConfigured()),
+        total: pageData.total,
+        page: pageData.page,
+        limit: pageData.limit,
+        totalPages: pageData.totalPages
+      };
+    }
+
     const [stories, state] = await Promise.all([
       this.repository.getFrontPage(),
       this.repository.getDigestState()

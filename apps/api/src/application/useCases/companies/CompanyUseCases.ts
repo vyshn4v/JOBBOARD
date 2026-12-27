@@ -2,6 +2,7 @@ import {
   WEBSITE_LABELS,
   type CompanyDto,
   type CreateCompanyInput,
+  type PaginatedResponseDto,
   type UpdateCompanyInput
 } from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
@@ -9,7 +10,8 @@ import type { CompanyRepository } from '../../../domain/repositories/CompanyRepo
 import {
   normalizeOptionalText,
   normalizeOptionalUrl,
-  normalizeRequiredText
+  normalizeRequiredText,
+  parseOptionalPagination
 } from '../../validation/inputValidators.js';
 
 export function normalizeWebsiteLabel(label: unknown): string {
@@ -42,8 +44,13 @@ export class ListCompaniesUseCase {
 
   async execute(
     userId: string,
-    rawFilters?: { query?: string | undefined; archived?: string | undefined }
-  ): Promise<CompanyDto[]> {
+    rawFilters?: {
+      query?: string | undefined;
+      archived?: string | undefined;
+      page?: string | undefined;
+      limit?: string | undefined;
+    }
+  ): Promise<CompanyDto[] | PaginatedResponseDto<CompanyDto>> {
     const filters: { query?: string; archived?: boolean } = {};
     const archived = normalizeOptionalText(rawFilters?.archived);
     if (archived) {
@@ -55,6 +62,10 @@ export class ListCompaniesUseCase {
     const normalizedQuery = normalizeOptionalText(rawFilters?.query);
     if (normalizedQuery) {
       filters.query = normalizedQuery;
+    }
+    const pagination = parseOptionalPagination(rawFilters?.page, rawFilters?.limit);
+    if (pagination) {
+      return this.companies.listPageByUser(userId, filters, pagination);
     }
     return this.companies.listByUser(userId, filters);
   }

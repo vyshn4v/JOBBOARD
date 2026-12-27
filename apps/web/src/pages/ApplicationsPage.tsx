@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
-import { fetchJobApplications } from '../api/jobsApi.js';
+import { fetchJobApplicationsPage } from '../api/jobsApi.js';
 import { DataTable, type DataTableColumn } from '../components/common/DataTable.js';
+import {
+  PaginationBar,
+  PerPageSelect,
+  formatPaginationSummary
+} from '../components/common/PaginationBar.js';
 import { StatusBadge } from '../components/common/StatusBadge.js';
 import {
   APPLICATION_STATUSES,
@@ -34,7 +39,11 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [companyFilter, setCompanyFilter] = useState('ALL');
   const [sortBy, setSortBy] = useState<'recent' | 'company' | 'status'>('recent');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
   const [jobs, setJobs] = useState<JobApplicationListItemDto[]>([]);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -44,16 +53,23 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
       setLoading(true);
       setErrorMessage(null);
       try {
-        const items = await fetchJobApplications(
+        const res = await fetchJobApplicationsPage(
           {
             status: statusFilter,
             companyId: companyFilter,
             query: searchQuery,
-            sort: sortBy
+            sort: sortBy,
+            page,
+            limit
           },
           controller.signal
         );
-        setJobs(items);
+        setJobs(res.items);
+        setTotal(res.total);
+        setTotalPages(res.totalPages);
+        if (res.page !== page) {
+          setPage(res.page);
+        }
       } catch (error) {
         if (!controller.signal.aborted) {
           setErrorMessage(
@@ -71,13 +87,14 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [searchQuery, statusFilter, companyFilter, sortBy]);
+  }, [searchQuery, statusFilter, companyFilter, sortBy, page, limit]);
 
   const handleResetFilters = () => {
     setSearchQuery('');
     setStatusFilter('ALL');
     setCompanyFilter('ALL');
     setSortBy('recent');
+    setPage(1);
   };
 
   return (
@@ -135,7 +152,10 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
                     spellCheck={false}
                     placeholder="Search for a role or HR"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setPage(1);
+                    }}
                   />
                 </div>
               </div>
@@ -151,7 +171,10 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
                     name="status"
                     className="stripe-select"
                     value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
+                    onChange={(e) => {
+                      setStatusFilter(e.target.value);
+                      setPage(1);
+                    }}
                   >
                     <option value="ALL">Status: All</option>
                     {APPLICATION_STATUSES.map((status) => (
@@ -169,7 +192,10 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
                     name="companyId"
                     className="stripe-select"
                     value={companyFilter}
-                    onChange={(e) => setCompanyFilter(e.target.value)}
+                    onChange={(e) => {
+                      setCompanyFilter(e.target.value);
+                      setPage(1);
+                    }}
                   >
                     <option value="ALL">Company: All</option>
                     {companies.map((company) => (
@@ -187,9 +213,10 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
                     name="sort"
                     className="stripe-select"
                     value={sortBy}
-                    onChange={(e) =>
-                      setSortBy(e.target.value as 'recent' | 'company' | 'status')
-                    }
+                    onChange={(e) => {
+                      setSortBy(e.target.value as 'recent' | 'company' | 'status');
+                      setPage(1);
+                    }}
                   >
                     <option value="recent">Sort: Recent applied</option>
                     <option value="company">Sort: Company name</option>
@@ -210,12 +237,27 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
         </aside>
 
         <div className="rail-content">
-          <div className="table-meta-bar">
+          <div className="table-meta-bar lc-meta-wrap">
             <span className="count-text">
               {loading
                 ? 'Loading applications...'
-                : `${jobs.length} ${jobs.length === 1 ? 'application' : 'applications'}`}
+                : formatPaginationSummary(
+                    'application',
+                    'applications',
+                    total,
+                    page,
+                    limit,
+                    totalPages
+                  )}
             </span>
+            <PerPageSelect
+              value={limit}
+              disabled={loading}
+              onChange={(nextLimit) => {
+                setLimit(nextLimit);
+                setPage(1);
+              }}
+            />
           </div>
 
           {errorMessage ? (
@@ -324,6 +366,17 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
               ))
             )}
           </DataTable>
+
+          <div className="table-pagination-wrap">
+            <PaginationBar
+              ariaLabel="Applications pagination"
+              page={page}
+              totalPages={totalPages}
+              total={total}
+              loading={loading}
+              onPageChange={setPage}
+            />
+          </div>
         </div>
       </div>
     </section>

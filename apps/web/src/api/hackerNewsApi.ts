@@ -7,11 +7,37 @@ import type {
 } from '../types/index.js';
 import { apiRequest } from './client.js';
 
+export interface HackerNewsFeedQueryParams {
+  query?: string;
+  digest?: 'ALL' | 'UNREAD' | 'READ' | 'NEW' | 'EMAILED';
+  sort?: 'rank' | 'points' | 'comments';
+  page?: number;
+  limit?: number;
+}
+
 export function fetchHackerNewsFeed(
+  filters?: HackerNewsFeedQueryParams,
   signal?: AbortSignal
 ): Promise<HackerNewsFeedResponseDto> {
+  const params = new URLSearchParams();
+  if (filters?.query && filters.query.trim().length > 0) {
+    params.set('q', filters.query.trim());
+  }
+  if (filters?.digest && filters.digest !== 'ALL') {
+    params.set('digest', filters.digest);
+  }
+  if (filters?.sort) {
+    params.set('sort', filters.sort);
+  }
+  if (filters?.page) {
+    params.set('page', String(filters.page));
+  }
+  if (filters?.limit) {
+    params.set('limit', String(filters.limit));
+  }
+  const suffix = params.toString() ? `?${params.toString()}` : '';
   return apiRequest<HackerNewsFeedResponseDto>(
-    '/api/hacker-news',
+    `/api/hacker-news${suffix}`,
     signal ? { signal } : {}
   );
 }

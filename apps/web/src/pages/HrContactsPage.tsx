@@ -1,11 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { fetchHrContactsPage } from '../api/hrsApi.js';
 import { DataTable, type DataTableColumn } from '../components/common/DataTable.js';
+import {
+  PaginationBar,
+  PerPageSelect,
+  formatPaginationSummary
+} from '../components/common/PaginationBar.js';
 import { HrModal } from '../components/modals/HrModal.js';
 import type { CompanyDto, HrContactDto } from '../types/index.js';
 
 interface HrContactsPageProps {
   companies: CompanyDto[];
-  hrs: HrContactDto[];
   onNavigate: (path: string) => void;
   onRefresh: () => Promise<void>;
   onNotify: (message: string, tone?: 'info' | 'error') => void;
@@ -24,35 +29,66 @@ const COLUMNS: DataTableColumn[] = [
 
 export function HrContactsPage({
   companies,
-  hrs,
   onNavigate,
   onRefresh,
   onNotify
 }: HrContactsPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [companyFilter, setCompanyFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
+  const [items, setItems] = useState<HrContactDto[]>([]);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
 
-  const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return hrs.filter((hr) => {
-      if (companyFilter !== 'ALL' && hr.companyId !== companyFilter) {
-        return false;
+  const loadHrs = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setErrorMessage(null);
+      try {
+        const res = await fetchHrContactsPage(
+          {
+            query: searchQuery,
+            companyId: companyFilter,
+            page,
+            limit
+          },
+          signal
+        );
+        setItems(res.items);
+        setTotal(res.total);
+        setTotalPages(res.totalPages);
+        if (res.page !== page) {
+          setPage(res.page);
+        }
+      } catch (error) {
+        if (!signal?.aborted) {
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Unable to load HR contacts.'
+          );
+        }
+      } finally {
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
       }
-      if (!q) {
-        return true;
-      }
-      return [
-        hr.fullName,
-        hr.roleTitle ?? '',
-        hr.email ?? '',
-        hr.companyName ?? ''
-      ]
-        .join(' ')
-        .toLowerCase()
-        .includes(q);
-    });
-  }, [hrs, searchQuery, companyFilter]);
+    },
+    [searchQuery, companyFilter, page, limit]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void loadHrs(controller.signal);
+    }, 120);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadHrs]);
 
   return (
     <section className="stripe-container">
@@ -109,7 +145,10 @@ export function HrContactsPage({
                     spellCheck={false}
                     placeholder="Search HR name, role, or email"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setPage(1);
+                    }}
                   />
                 </div>
               </div>
@@ -124,7 +163,10 @@ export function HrContactsPage({
                   name="companyId"
                   className="stripe-select"
                   value={companyFilter}
-                  onChange={(e) => setCompanyFilter(e.target.value)}
+                  onChange={(e) => {
+                    setCompanyFilter(e.target.value);
+                    setPage(1);
+                  }}
                 >
                   <option value="ALL">Company: All</option>
                   {companies.map((company) => (
@@ -133,17 +175,44 @@ export function HrContactsPage({
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  className="btn-link reset-link"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setCompanyFilter('ALL');
+                    setPage(1);
+                  }}
+                >
+                  Reset filters
+                </button>
               </div>
             </form>
           </search>
         </aside>
 
         <div className="rail-content">
-          <div className="table-meta-bar">
+          <div className="table-meta-bar lc-meta-wrap">
             <span className="count-text">
-              {filtered.length} {filtered.length === 1 ? 'contact' : 'contacts'}
+              {loading
+                ? 'Loading contacts...'
+                : formatPaginationSummary('contact', 'contacts', total, page, limit, totalPages)}
             </span>
+            <PerPageSelect
+              value={limit}
+              disabled={loading}
+              onChange={(nextLimit) => {
+                setLimit(nextLimit);
+                setPage(1);
+              }}
+            />
           </div>
+
+          {errorMessage ? (
+            <div className="alert-error" role="alert">
+              {errorMessage}
+            </div>
+          ) : null}
 
           <DataTable
             tableId="hrs-table"
@@ -151,14 +220,14 @@ export function HrContactsPage({
             caption="HR contacts directory"
             columns={COLUMNS}
           >
-            {filtered.length === 0 ? (
+            {!loading && items.length === 0 ? (
               <tr>
                 <td colSpan={8} className="empty-cell">
                   No HR contacts match the current filters.
                 </td>
               </tr>
             ) : (
-              filtered.map((hr) => (
+              items.map((hr) => (
                 <tr key={hr.id}>
                   <th scope="row" className="company-cell">
                     <button
@@ -214,6 +283,17 @@ export function HrContactsPage({
               ))
             )}
           </DataTable>
+
+          <div className="table-pagination-wrap">
+            <PaginationBar
+              ariaLabel="HR contacts pagination"
+              page={page}
+              totalPages={totalPages}
+              total={total}
+              loading={loading}
+              onPageChange={setPage}
+            />
+          </div>
         </div>
       </div>
 
@@ -222,7 +302,7 @@ export function HrContactsPage({
         companies={companies}
         onClose={() => setAddOpen(false)}
         onCreated={async () => {
-          await onRefresh();
+          await Promise.all([onRefresh(), loadHrs()]);
         }}
         onNotify={onNotify}
       />

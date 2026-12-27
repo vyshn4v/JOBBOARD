@@ -43,7 +43,9 @@ export function createJobController(deps: JobControllerDependencies): JobControl
         companyId: ctx.url.searchParams.get('companyId') ?? undefined,
         query: ctx.url.searchParams.get('q') ?? undefined,
         sort: ctx.url.searchParams.get('sort') ?? undefined,
-        archived: ctx.url.searchParams.get('archived') ?? undefined
+        archived: ctx.url.searchParams.get('archived') ?? undefined,
+        page: ctx.url.searchParams.get('page') ?? undefined,
+        limit: ctx.url.searchParams.get('limit') ?? undefined
       });
       sendJson(ctx.res, 200, items);
     },
