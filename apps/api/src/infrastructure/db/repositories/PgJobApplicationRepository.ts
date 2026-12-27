@@ -41,6 +41,7 @@ interface JobListRow {
   work_mode: string | null;
   salary_range: string | null;
   location: string | null;
+  notes: string | null;
   company_id: string;
   company_name: string;
   website_id: string | null;
@@ -222,6 +223,7 @@ function mapJobListRow(row: JobListRow): JobApplicationListItemDto {
     workMode: row.work_mode,
     salaryRange: row.salary_range,
     location: row.location,
+    notes: row.notes,
     companyId: row.company_id,
     companyName: row.company_name,
     websiteId: row.website_id,
@@ -369,6 +371,7 @@ const JOB_LIST_SELECT_COLUMNS = `
   j.work_mode,
   j.salary_range,
   j.location,
+  j.notes,
   j.company_id,
   c.name AS company_name,
   j.website_id,
@@ -427,6 +430,7 @@ function buildJobListWhere(
         OR c.name ILIKE $${idx}
         OR COALESCE(j.location, '') ILIKE $${idx}
         OR COALESCE(j.job_url, '') ILIKE $${idx}
+        OR COALESCE(j.notes, '') ILIKE $${idx}
         OR COALESCE(w.url, '') ILIKE $${idx}
         OR EXISTS (
           SELECT 1

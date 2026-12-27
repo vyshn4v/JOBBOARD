@@ -325,6 +325,9 @@ function createHttpPhase4Harness() {
         if ((j.archivedAt !== null) !== showArchived) {
           continue;
         }
+        if (filters?.status !== undefined && j.status !== filters.status) {
+          continue;
+        }
         list.push({
           id: j.id,
           jobTitle: j.jobTitle,
@@ -334,6 +337,7 @@ function createHttpPhase4Harness() {
           workMode: j.workMode,
           salaryRange: j.salaryRange,
           location: j.location,
+          notes: j.notes,
           companyId: j.company.id,
           companyName: j.company.name,
           websiteId: j.selectedWebsite?.id ?? null,
@@ -430,6 +434,7 @@ function createHttpPhase4Harness() {
       const job = jobsMap.get(id);
       if (!job) return null;
       if (input.jobTitle !== undefined) job.jobTitle = input.jobTitle;
+      if (input.notes !== undefined) job.notes = input.notes;
       return job;
     },
     setArchived: async (_uid, id, archived) => {
@@ -600,6 +605,39 @@ test('Phase 4 HTTP endpoints require authentication and support full Drive + Job
     const updatedJob = (await statusRes.json()) as JobApplicationDetailDto;
     assert.equal(updatedJob.status, 'INTERVIEW');
     assert.equal(updatedJob.statusHistory.length, 2);
+
+    const holdRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}/status`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ status: 'HOLD' })
+    });
+    assert.equal(holdRes.status, 200);
+    const heldJob = (await holdRes.json()) as JobApplicationDetailDto;
+    assert.equal(heldJob.status, 'HOLD');
+    assert.equal(heldJob.statusHistory.length, 3);
+
+    const notesPatchRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ notes: 'Hiring pause until next quarter.' })
+    });
+    assert.equal(notesPatchRes.status, 200);
+    const notedJob = (await notesPatchRes.json()) as JobApplicationDetailDto;
+    assert.equal(notedJob.notes, 'Hiring pause until next quarter.');
+
+    const holdFilterRes = await fetch(`${baseUrl}/api/jobs?status=HOLD`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(holdFilterRes.status, 200);
+    const holdFilteredJobs = (await holdFilterRes.json()) as JobApplicationListItemDto[];
+    assert.equal(holdFilteredJobs.length, 1);
+    assert.equal(holdFilteredJobs[0]?.notes, 'Hiring pause until next quarter.');
 
     const listJobsRes = await fetch(`${baseUrl}/api/jobs`, {
       headers: { Cookie: cookie }

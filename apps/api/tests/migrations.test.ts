@@ -224,4 +224,13 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   assert.match(usefulLinksReadSql, /ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ/);
   assert.match(usefulLinksReadSql, /useful_links_user_parent_read_idx/);
   assert.equal(forbiddenCommentPattern.test(usefulLinksReadSql), false);
+
+  const holdStatusMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/015_hold_application_status.sql'
+  );
+  const holdStatusSql = fs.readFileSync(holdStatusMigrationPath, 'utf8');
+  assert.match(holdStatusSql, /'HOLD'/);
+  assert.match(holdStatusSql, /job_applications_status_chk/);
+  assert.equal(forbiddenCommentPattern.test(holdStatusSql), false);
 });

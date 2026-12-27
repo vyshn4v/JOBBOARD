@@ -20,6 +20,7 @@ export interface JobApplicationListItemDto {
   workMode: string | null;
   salaryRange: string | null;
   location: string | null;
+  notes?: string | null;
   companyId: string;
   companyName: string;
   websiteId: string | null;

@@ -69,6 +69,9 @@ export function ApplicationDetailsPage({
   const [editWebsiteId, setEditWebsiteId] = useState('');
   const [editResumeId, setEditResumeId] = useState('');
   const [editNotes, setEditNotes] = useState('');
+  const [editingNotesOnly, setEditingNotesOnly] = useState(false);
+  const [quickNotesDraft, setQuickNotesDraft] = useState('');
+  const [savingNotes, setSavingNotes] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -94,6 +97,7 @@ export function ApplicationDetailsPage({
     setEditWebsiteId(data.selectedWebsite?.id ?? '');
     setEditResumeId(data.resume?.id ?? '');
     setEditNotes(data.notes ?? '');
+    setQuickNotesDraft(data.notes ?? '');
   }, []);
 
   const loadDetail = useCallback(async (signal?: AbortSignal) => {
@@ -235,6 +239,30 @@ export function ApplicationDetailsPage({
       .filter((hr) => hr.id !== hrId)
       .map((hr) => hr.id);
     await handleSaveHrSelection(remainingIds);
+  };
+
+  const handleSaveQuickNotes = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!detail) {
+      return;
+    }
+    setSavingNotes(true);
+    try {
+      const updated = await updateJobApplication(detail.id, {
+        notes: quickNotesDraft.trim() || null
+      });
+      setDetail(updated);
+      syncEditFormFromDetail(updated);
+      setEditingNotesOnly(false);
+      onNotify('Application notes saved.');
+    } catch (error) {
+      onNotify(
+        error instanceof Error ? error.message : 'Unable to save application notes.',
+        'error'
+      );
+    } finally {
+      setSavingNotes(false);
+    }
   };
 
   const handleSetArchived = async (archived: boolean) => {
@@ -412,8 +440,6 @@ export function ApplicationDetailsPage({
                   '—'
                 )}
               </dd>
-              <dt>Notes</dt>
-              <dd>{detail.notes || '—'}</dd>
             </dl>
           ) : (
             <form
@@ -714,6 +740,62 @@ export function ApplicationDetailsPage({
             </dl>
           ) : (
             <p className="detail-sub">No resume linked.</p>
+          )}
+        </article>
+
+        <article className="grid-panel span-two">
+          <div className="panel-head-row">
+            <h2>Notes</h2>
+            {!editingNotesOnly ? (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  setQuickNotesDraft(detail.notes ?? '');
+                  setEditingNotesOnly(true);
+                }}
+              >
+                {detail.notes ? 'Edit notes' : '+ Add notes'}
+              </button>
+            ) : null}
+          </div>
+          {editingNotesOnly ? (
+            <form className="dialog-form" onSubmit={handleSaveQuickNotes}>
+              <div className="field">
+                <label htmlFor="quick-job-notes" className="visually-hidden">
+                  Application notes
+                </label>
+                <textarea
+                  id="quick-job-notes"
+                  name="notes"
+                  rows={4}
+                  maxLength={5000}
+                  placeholder="Role context, referral, hold reason, interview feedback..."
+                  value={quickNotesDraft}
+                  onChange={(e) => setQuickNotesDraft(e.target.value)}
+                />
+              </div>
+              <div className="inline-actions">
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={savingNotes}
+                  onClick={() => {
+                    setQuickNotesDraft(detail.notes ?? '');
+                    setEditingNotesOnly(false);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-stripe btn-sm" disabled={savingNotes}>
+                  {savingNotes ? 'Saving...' : 'Save notes'}
+                </button>
+              </div>
+            </form>
+          ) : detail.notes ? (
+            <p className="job-notes-text">{detail.notes}</p>
+          ) : (
+            <p className="detail-sub">No notes added yet.</p>
           )}
         </article>
 

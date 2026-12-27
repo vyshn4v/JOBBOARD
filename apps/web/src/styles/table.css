@@ -202,6 +202,7 @@
 .status-SCREENING { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
 .status-TAKE_HOME_ASSIGNMENT { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
 .status-INTERVIEW { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+.status-HOLD { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
 .status-OFFER { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
 .status-REJECTED { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
 .status-WITHDRAWN { background: #f1f5f9; color: #475569; }
@@ -366,6 +367,15 @@
 
 .ul-parent-hint {
   margin: 0;
+}
+
+.job-notes-text {
+  margin: 0;
+  color: var(--navy);
+  font-size: 0.9rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .ul-row.is-read .hn-story-link,
