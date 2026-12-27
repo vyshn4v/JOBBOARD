@@ -355,8 +355,9 @@
 
 #useful-links-table {
   --col-2: "URL";
-  --col-3: "Added";
-  --col-4: "Action";
+  --col-3: "Status";
+  --col-4: "Added";
+  --col-5: "Action";
 }
 
 .table-pagination-wrap {
@@ -365,6 +366,179 @@
 
 .ul-parent-hint {
   margin: 0;
+}
+
+.ul-row.is-read .hn-story-link,
+.ul-sublink-row.is-read .hn-story-link {
+  color: var(--slate);
+  font-weight: 400;
+}
+
+.ul-options-root {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ul-options-trigger {
+  gap: 6px;
+}
+
+.ul-options-trigger:hover,
+.ul-options-trigger[aria-expanded="true"] {
+  border-color: var(--indigo);
+  color: var(--indigo);
+  background: var(--indigo-soft);
+}
+
+.ul-options-caret {
+  flex: none;
+  transition: transform 0.14s ease;
+}
+
+.ul-options-trigger[aria-expanded="true"] .ul-options-caret {
+  transform: rotate(180deg);
+}
+
+.ul-options-popover {
+  min-inline-size: 184px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--navy);
+  box-shadow: 0 10px 28px rgba(6, 27, 49, 0.12);
+}
+
+@supports (position-area: block-end) {
+  .ul-options-popover {
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    inset: auto;
+    margin: 4px 0 0;
+  }
+}
+
+@supports not (position-area: block-end) {
+  .ul-options-popover {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+  }
+}
+
+.ul-options-popover:not(:is(:popover-open, .\:popover-open)) {
+  display: none;
+}
+
+.ul-options-popover:is(:popover-open, .\:popover-open) {
+  display: block;
+}
+
+.ul-options-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ul-options-entry {
+  display: flex;
+  flex-direction: column;
+}
+
+.ul-options-sep {
+  margin: 4px 2px;
+  border: 0;
+  border-block-start: 1px solid var(--border);
+}
+
+.ul-options-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--navy);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-align: start;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ul-options-item:hover:not(:disabled),
+.ul-options-item:focus-visible:not(:disabled) {
+  background: var(--surface-tint);
+  color: var(--indigo);
+  text-decoration: none;
+}
+
+.ul-options-item:focus {
+  outline: none;
+}
+
+.ul-options-item:focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: -2px;
+}
+
+.ul-options-item:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.ul-options-item.is-danger {
+  color: var(--danger);
+}
+
+.ul-options-item.is-danger:hover:not(:disabled),
+.ul-options-item.is-danger:focus-visible:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.ul-options-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports selector(:popover-open) {
+    .ul-options-popover {
+      opacity: 0;
+      translate: 0 -4px;
+      transition: opacity, translate, display, overlay;
+      transition-duration: 0.14s;
+      transition-behavior: allow-discrete;
+    }
+
+    .ul-options-popover:popover-open {
+      opacity: 1;
+      translate: 0 0;
+      transition-duration: 0.1s;
+    }
+
+    @starting-style {
+      .ul-options-popover:popover-open {
+        opacity: 0;
+        translate: 0 -4px;
+      }
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ul-options-caret {
+    transition: none;
+  }
 }
 
 .ul-toggle-btn {

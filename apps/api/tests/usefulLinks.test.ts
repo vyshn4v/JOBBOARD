@@ -36,6 +36,12 @@ function createInMemoryUsefulLinkRepo(): UsefulLinkRepository {
       const q = filters.query?.toLowerCase() ?? '';
       const parents = Array.from(store.values()).filter((item) => item.parentId === null);
       const filtered = parents.filter((parent) => {
+        if (filters.readStatus === 'UNREAD' && parent.isRead) {
+          return false;
+        }
+        if (filters.readStatus === 'READ' && !parent.isRead) {
+          return false;
+        }
         if (!q) {
           return true;
         }
@@ -93,6 +99,8 @@ function createInMemoryUsefulLinkRepo(): UsefulLinkRepository {
         parentId: params.parentId,
         title: params.title,
         url: params.url,
+        readAt: null,
+        isRead: false,
         createdAt: timestamp,
         updatedAt: timestamp,
         subLinks: []
@@ -109,10 +117,18 @@ function createInMemoryUsefulLinkRepo(): UsefulLinkRepository {
       if (!existing) {
         return null;
       }
+      const nextReadAt =
+        params.isRead === undefined
+          ? existing.readAt
+          : params.isRead
+            ? existing.readAt ?? new Date().toISOString()
+            : null;
       const updated: UsefulLinkDto = {
         ...existing,
         title: params.title ?? existing.title,
         url: params.url ?? existing.url,
+        readAt: nextReadAt,
+        isRead: nextReadAt !== null,
         updatedAt: new Date().toISOString(),
         subLinks: existing.parentId === null ? listChildren(existing.id) : []
       };
@@ -297,6 +313,70 @@ test('Useful Links HTTP API enforces auth, validates URLs, enforces single-level
     const patched = (await patchRes.json()) as UsefulLinkDto;
     assert.equal(patched.title, 'PostgreSQL 19 Docs');
     assert.equal(patched.subLinks.length, 1);
+    assert.equal(patched.isRead, false);
+    assert.equal(patched.readAt, null);
+
+    const badReadRes = await fetch(`${baseUrl}/api/useful-links/${pgParentId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ isRead: 'yes' })
+    });
+    assert.equal(badReadRes.status, 400);
+
+    const emptyPatchRes = await fetch(`${baseUrl}/api/useful-links/${pgParentId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({})
+    });
+    assert.equal(emptyPatchRes.status, 400);
+
+    const markReadRes = await fetch(`${baseUrl}/api/useful-links/${pgParentId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ isRead: true })
+    });
+    assert.equal(markReadRes.status, 200);
+    const markedRead = (await markReadRes.json()) as UsefulLinkDto;
+    assert.equal(markedRead.isRead, true);
+    assert.ok(markedRead.readAt);
+
+    const markReadAgainRes = await fetch(`${baseUrl}/api/useful-links/${pgParentId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ isRead: true })
+    });
+    assert.equal(markReadAgainRes.status, 200);
+    const markedReadAgain = (await markReadAgainRes.json()) as UsefulLinkDto;
+    assert.equal(markedReadAgain.readAt, markedRead.readAt);
+
+    const readOnlyRes = await fetch(`${baseUrl}/api/useful-links?readStatus=READ`, { headers });
+    const readOnly = (await readOnlyRes.json()) as UsefulLinkListResponseDto;
+    assert.equal(readOnly.total, 1);
+    assert.equal(readOnly.items[0]?.id, pgParentId);
+
+    const unreadOnlyRes = await fetch(`${baseUrl}/api/useful-links?readStatus=UNREAD`, { headers });
+    const unreadOnly = (await unreadOnlyRes.json()) as UsefulLinkListResponseDto;
+    assert.equal(unreadOnly.total, 2);
+
+    const subMarkReadRes = await fetch(`${baseUrl}/api/useful-links/${subLink.id}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ isRead: true })
+    });
+    assert.equal(subMarkReadRes.status, 200);
+    const subMarkedRead = (await subMarkReadRes.json()) as UsefulLinkDto;
+    assert.equal(subMarkedRead.isRead, true);
+
+    const markUnreadRes = await fetch(`${baseUrl}/api/useful-links/${pgParentId}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ isRead: false })
+    });
+    assert.equal(markUnreadRes.status, 200);
+    const markedUnread = (await markUnreadRes.json()) as UsefulLinkDto;
+    assert.equal(markedUnread.isRead, false);
+    assert.equal(markedUnread.readAt, null);
+    assert.equal(markedUnread.subLinks[0]?.isRead, true);
 
     const missingPatch = await fetch(`${baseUrl}/api/useful-links/missing`, {
       method: 'PATCH',

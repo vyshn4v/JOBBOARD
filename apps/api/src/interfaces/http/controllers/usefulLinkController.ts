@@ -31,6 +31,7 @@ export function createUsefulLinkController(
       const auth = requireAuthContext(ctx);
       const result = await deps.listLinks.execute(auth.userId, {
         query: ctx.url.searchParams.get('q') ?? undefined,
+        readStatus: ctx.url.searchParams.get('readStatus') ?? undefined,
         sort: ctx.url.searchParams.get('sort') ?? undefined,
         page: ctx.url.searchParams.get('page') ?? undefined,
         limit: ctx.url.searchParams.get('limit') ?? undefined

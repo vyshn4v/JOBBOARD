@@ -16,6 +16,7 @@ interface UsefulLinkSubRow {
   parent_id: string | null;
   title: string;
   url: string;
+  read_at: Date | string | null;
   created_at: Date | string;
   updated_at: Date | string;
 }
@@ -34,11 +35,14 @@ interface ParentCheckRow {
 }
 
 function mapSubLink(row: UsefulLinkSubRow): UsefulLinkDto {
+  const readAt = row.read_at ? toIsoString(row.read_at) : null;
   return {
     id: row.id,
     parentId: row.parent_id,
     title: row.title,
     url: row.url,
+    readAt,
+    isRead: readAt !== null,
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at),
     subLinks: []
@@ -46,11 +50,14 @@ function mapSubLink(row: UsefulLinkSubRow): UsefulLinkDto {
 }
 
 function mapRow(row: UsefulLinkRow): UsefulLinkDto {
+  const readAt = row.read_at ? toIsoString(row.read_at) : null;
   return {
     id: row.id,
     parentId: row.parent_id,
     title: row.title,
     url: row.url,
+    readAt,
+    isRead: readAt !== null,
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at),
     subLinks: Array.isArray(row.sub_links) ? row.sub_links.map(mapSubLink) : []
@@ -78,6 +85,7 @@ const SUB_LINKS_AGG_SQL = `
           'parent_id', c.parent_id,
           'title', c.title,
           'url', c.url,
+          'read_at', c.read_at,
           'created_at', c.created_at,
           'updated_at', c.updated_at
         )
@@ -110,6 +118,12 @@ export class PgUsefulLinkRepository implements UsefulLinkRepository {
     const db = requirePool(this.pool);
     const params: unknown[] = [userId];
     const whereParts: string[] = ['l.user_id = $1', 'l.parent_id IS NULL'];
+
+    if (filters.readStatus === 'UNREAD') {
+      whereParts.push('l.read_at IS NULL');
+    } else if (filters.readStatus === 'READ') {
+      whereParts.push('l.read_at IS NOT NULL');
+    }
 
     if (filters.query && filters.query.length > 0) {
       params.push(`%${filters.query}%`);
@@ -149,6 +163,7 @@ export class PgUsefulLinkRepository implements UsefulLinkRepository {
          l.parent_id,
          l.title,
          l.url,
+         l.read_at,
          l.created_at,
          l.updated_at,
          ${SUB_LINKS_AGG_SQL}
@@ -198,7 +213,7 @@ export class PgUsefulLinkRepository implements UsefulLinkRepository {
         const result = await client.query<UsefulLinkSubRow>(
           `INSERT INTO useful_links (user_id, parent_id, title, url)
            VALUES ($1, $2, $3, $4)
-           RETURNING id, parent_id, title, url, created_at, updated_at`,
+           RETURNING id, parent_id, title, url, read_at, created_at, updated_at`,
           [userId, params.parentId, params.title, params.url]
         );
         const row = result.rows[0];
@@ -231,6 +246,9 @@ export class PgUsefulLinkRepository implements UsefulLinkRepository {
       values.push(params.url);
       setParts.push(`url = $${values.length}`);
     }
+    if (params.isRead !== undefined) {
+      setParts.push(params.isRead ? 'read_at = COALESCE(read_at, NOW())' : 'read_at = NULL');
+    }
     if (setParts.length === 0) {
       return null;
     }
@@ -247,6 +265,7 @@ export class PgUsefulLinkRepository implements UsefulLinkRepository {
            l.parent_id,
            l.title,
            l.url,
+           l.read_at,
            l.created_at,
            l.updated_at,
            ${SUB_LINKS_AGG_SQL}`,

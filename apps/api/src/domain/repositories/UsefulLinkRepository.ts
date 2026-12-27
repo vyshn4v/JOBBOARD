@@ -1,7 +1,8 @@
-import type { UsefulLinkDto, UsefulLinkSort } from '@jobboard/shared';
+import type { UsefulLinkDto, UsefulLinkReadFilter, UsefulLinkSort } from '@jobboard/shared';
 
 export interface UsefulLinkListFilters {
   query?: string | undefined;
+  readStatus?: UsefulLinkReadFilter | undefined;
   sort?: UsefulLinkSort | undefined;
   page: number;
   limit: number;
@@ -24,6 +25,7 @@ export interface CreateUsefulLinkParams {
 export interface UpdateUsefulLinkParams {
   title?: string | undefined;
   url?: string | undefined;
+  isRead?: boolean | undefined;
 }
 
 export interface UsefulLinkRepository {

@@ -215,4 +215,13 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   assert.match(queryPerfSql, /frontend_question_num/);
   assert.match(queryPerfSql, /leetcode_catalog_frontend_num_idx/);
   assert.equal(forbiddenCommentPattern.test(queryPerfSql), false);
+
+  const usefulLinksReadMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/014_useful_links_read_tracking.sql'
+  );
+  const usefulLinksReadSql = fs.readFileSync(usefulLinksReadMigrationPath, 'utf8');
+  assert.match(usefulLinksReadSql, /ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ/);
+  assert.match(usefulLinksReadSql, /useful_links_user_parent_read_idx/);
+  assert.equal(forbiddenCommentPattern.test(usefulLinksReadSql), false);
 });

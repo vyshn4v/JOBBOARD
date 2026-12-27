@@ -3,6 +3,7 @@ import type {
   UpdateUsefulLinkInput,
   UsefulLinkDto,
   UsefulLinkListResponseDto,
+  UsefulLinkReadFilter,
   UsefulLinkSort
 } from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
@@ -19,6 +20,7 @@ const MAX_LIMIT = 100;
 
 export interface ListUsefulLinksQuery {
   query?: string | undefined;
+  readStatus?: string | undefined;
   sort?: string | undefined;
   page?: string | undefined;
   limit?: string | undefined;
@@ -42,6 +44,14 @@ function normalizeSort(raw: string | undefined): UsefulLinkSort {
   return 'recent';
 }
 
+function normalizeReadFilter(raw: string | undefined): UsefulLinkReadFilter {
+  const upper = raw?.trim().toUpperCase();
+  if (upper === 'UNREAD' || upper === 'READ') {
+    return upper;
+  }
+  return 'ALL';
+}
+
 export class ListUsefulLinksUseCase {
   constructor(private readonly repository: UsefulLinkRepository) {}
 
@@ -52,6 +62,7 @@ export class ListUsefulLinksUseCase {
     const trimmedQuery = query.query?.trim();
     return this.repository.listByUser(userId, {
       query: trimmedQuery && trimmedQuery.length > 0 ? trimmedQuery : undefined,
+      readStatus: normalizeReadFilter(query.readStatus),
       sort: normalizeSort(query.sort),
       page: parsePositiveInt(query.page, DEFAULT_PAGE),
       limit: parsePositiveInt(query.limit, DEFAULT_LIMIT, MAX_LIMIT)
@@ -83,12 +94,19 @@ export class UpdateUsefulLinkUseCase {
       input.title !== undefined ? normalizeRequiredText(input.title, 'Title') : undefined;
     const url =
       input.url !== undefined ? normalizeRequiredHttpUrl(input.url, 'URL') : undefined;
-
-    if (title === undefined && url === undefined) {
-      throw new DomainError('VALIDATION', 'Provide a title or URL to update.');
+    let isRead: boolean | undefined;
+    if (input.isRead !== undefined) {
+      if (typeof input.isRead !== 'boolean') {
+        throw new DomainError('VALIDATION', 'Read status must be a boolean.');
+      }
+      isRead = input.isRead;
     }
 
-    const updated = await this.repository.update(userId, normalizedId, { title, url });
+    if (title === undefined && url === undefined && isRead === undefined) {
+      throw new DomainError('VALIDATION', 'Provide a title, URL, or read status to update.');
+    }
+
+    const updated = await this.repository.update(userId, normalizedId, { title, url, isRead });
     if (!updated) {
       throw new DomainError('NOT_FOUND', 'Useful link not found.');
     }
