@@ -22,6 +22,7 @@ const baseEnv: AppEnv = {
 test('static file handler serves built assets, SPA fallback routes, and protects /api and traversal', async () => {
   const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'jobboard-static-'));
   await fs.mkdir(path.join(tempDir, 'assets'), { recursive: true });
+  await fs.mkdir(path.join(tempDir, 'downloads'), { recursive: true });
   await fs.writeFile(
     path.join(tempDir, 'index.html'),
     '<!DOCTYPE html><html><body><div id="root">jobboard</div></body></html>',
@@ -32,6 +33,7 @@ test('static file handler serves built assets, SPA fallback routes, and protects
     'console.log("jobboard");',
     'utf8'
   );
+  await fs.writeFile(path.join(tempDir, 'downloads', 'jobboard.apk'), 'apk-bytes', 'utf8');
 
   const server = createAppServer({
     env: baseEnv,
@@ -73,6 +75,13 @@ test('static file handler serves built assets, SPA fallback routes, and protects
     assert.equal(apiMissingRes.status, 404);
     const apiMissingJson = (await apiMissingRes.json()) as { code: string };
     assert.equal(apiMissingJson.code, 'NOT_FOUND');
+
+    const apkRes = await fetch(`${baseUrl}/downloads/jobboard.apk`);
+    assert.equal(apkRes.status, 200);
+    assert.equal(apkRes.headers.get('content-type'), 'application/vnd.android.package-archive');
+    assert.equal(apkRes.headers.get('content-disposition'), 'attachment; filename="jobboard.apk"');
+    assert.equal(apkRes.headers.get('cache-control'), 'no-cache');
+    assert.equal(await apkRes.text(), 'apk-bytes');
 
     const traversalRes = await fetch(`${baseUrl}/%2e%2e/package.json`);
     assert.equal(traversalRes.status, 404);

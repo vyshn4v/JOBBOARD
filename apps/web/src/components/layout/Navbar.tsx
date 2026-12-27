@@ -314,6 +314,17 @@ export function Navbar({
                       )}
                     </li>
                     <li>
+                      <a
+                        className="account-menu-item"
+                        href="/downloads/jobboard.apk"
+                        download="jobboard.apk"
+                        onClick={closePopovers}
+                      >
+                        <AccountActionIcon kind="download" />
+                        <span>Download Android app</span>
+                      </a>
+                    </li>
+                    <li>
                       <button
                         type="button"
                         className="account-menu-item account-menu-signout"

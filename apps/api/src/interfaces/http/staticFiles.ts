@@ -17,7 +17,8 @@ const MIME_TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.woff2': 'font/woff2',
-  '.txt': 'text/plain; charset=utf-8'
+  '.txt': 'text/plain; charset=utf-8',
+  '.apk': 'application/vnd.android.package-archive'
 };
 
 export function resolveWebDistDirectory(explicitDir?: string | null): string | null {
@@ -119,14 +120,19 @@ export function createStaticFileHandler(webDistDir: string | null) {
     const isImmutableAsset =
       !isSpaFallback && url.pathname.startsWith('/assets/') && ext !== '.html';
 
-    res.writeHead(200, {
+    const headers: Record<string, string | number> = {
       'Content-Type': contentType,
       'Content-Length': fileStat.size,
       'Cache-Control': isImmutableAsset
         ? 'public, max-age=31536000, immutable'
         : 'no-cache',
       'X-Content-Type-Options': 'nosniff'
-    });
+    };
+    if (ext === '.apk') {
+      headers['Content-Disposition'] = `attachment; filename="${path.basename(targetFile)}"`;
+    }
+
+    res.writeHead(200, headers);
 
     if (method === 'HEAD') {
       res.end();

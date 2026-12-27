@@ -130,7 +130,7 @@ export function NavItemIcon({ view }: { view: AppRoute['view'] }) {
   );
 }
 
-export function AccountActionIcon({ kind }: { kind: 'drive' | 'signOut' }) {
+export function AccountActionIcon({ kind }: { kind: 'drive' | 'download' | 'signOut' }) {
   return (
     <svg
       className="account-menu-icon"
@@ -148,6 +148,12 @@ export function AccountActionIcon({ kind }: { kind: 'drive' | 'signOut' }) {
       {kind === 'drive' ? (
         <>
           <path d="M3.5 7.5A2 2 0 0 1 5.5 5.5H9l2 2.5h7.5a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z" />
+        </>
+      ) : kind === 'download' ? (
+        <>
+          <path d="M12 4v11" />
+          <path d="M7.5 10.5L12 15l4.5-4.5" />
+          <path d="M4.5 19.5h15" />
         </>
       ) : (
         <>
