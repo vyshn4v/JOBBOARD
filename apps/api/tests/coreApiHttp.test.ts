@@ -410,6 +410,15 @@ function createHttpPhase4Harness() {
             changedAt: new Date().toISOString()
           }
         ],
+        noteEntries: input.notes
+          ? [
+              {
+                id: 'n0000000-0000-4000-8000-000000000001',
+                content: input.notes,
+                createdAt: new Date().toISOString()
+              }
+            ]
+          : [],
         archivedAt: null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
@@ -428,6 +437,18 @@ function createHttpPhase4Harness() {
         toStatus: nextStatus,
         changedAt: new Date().toISOString()
       });
+      return job;
+    },
+    addNote: async (_uid, id, content) => {
+      const job = jobsMap.get(id);
+      if (!job) return null;
+      const entries = job.noteEntries ?? [];
+      entries.unshift({
+        id: `n0000000-0000-4000-8000-00000000000${entries.length + 1}`,
+        content,
+        createdAt: new Date().toISOString()
+      });
+      job.noteEntries = entries;
       return job;
     },
     update: async (_uid, id, input: UpdateJobApplicationInput) => {
@@ -638,6 +659,52 @@ test('Phase 4 HTTP endpoints require authentication and support full Drive + Job
     const holdFilteredJobs = (await holdFilterRes.json()) as JobApplicationListItemDto[];
     assert.equal(holdFilteredJobs.length, 1);
     assert.equal(holdFilteredJobs[0]?.notes, 'Hiring pause until next quarter.');
+
+    const emptyNoteRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}/notes`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ content: '   ' })
+    });
+    assert.equal(emptyNoteRes.status, 400);
+
+    const addNote1Res = await fetch(`${baseUrl}/api/jobs/${createdJob.id}/notes`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ content: 'Recruiter confirmed hiring freeze.' })
+    });
+    assert.equal(addNote1Res.status, 201);
+    const withNote1 = (await addNote1Res.json()) as JobApplicationDetailDto;
+    assert.equal(withNote1.noteEntries?.length, 1);
+
+    const addNote2Res = await fetch(`${baseUrl}/api/jobs/${createdJob.id}/notes`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ content: 'Follow-up scheduled for next month.' })
+    });
+    assert.equal(addNote2Res.status, 201);
+    const withNote2 = (await addNote2Res.json()) as JobApplicationDetailDto;
+    assert.equal(withNote2.noteEntries?.length, 2);
+    assert.equal(withNote2.noteEntries?.[0]?.content, 'Follow-up scheduled for next month.');
+    assert.equal(withNote2.noteEntries?.[1]?.content, 'Recruiter confirmed hiring freeze.');
+
+    const missingNoteJobRes = await fetch(`${baseUrl}/api/jobs/nonexistent/notes`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ content: 'Ghost note' })
+    });
+    assert.equal(missingNoteJobRes.status, 404);
 
     const listJobsRes = await fetch(`${baseUrl}/api/jobs`, {
       headers: { Cookie: cookie }

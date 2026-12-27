@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  addJobApplicationNote,
   fetchJobApplicationDetail,
   setJobApplicationArchived,
   updateJobApplication,
@@ -68,10 +69,9 @@ export function ApplicationDetailsPage({
   const [editLocation, setEditLocation] = useState('');
   const [editWebsiteId, setEditWebsiteId] = useState('');
   const [editResumeId, setEditResumeId] = useState('');
-  const [editNotes, setEditNotes] = useState('');
-  const [editingNotesOnly, setEditingNotesOnly] = useState(false);
-  const [quickNotesDraft, setQuickNotesDraft] = useState('');
-  const [savingNotes, setSavingNotes] = useState(false);
+  const [addingNote, setAddingNote] = useState(false);
+  const [newNoteDraft, setNewNoteDraft] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -96,8 +96,6 @@ export function ApplicationDetailsPage({
     setEditLocation(data.location ?? '');
     setEditWebsiteId(data.selectedWebsite?.id ?? '');
     setEditResumeId(data.resume?.id ?? '');
-    setEditNotes(data.notes ?? '');
-    setQuickNotesDraft(data.notes ?? '');
   }, []);
 
   const loadDetail = useCallback(async (signal?: AbortSignal) => {
@@ -186,8 +184,7 @@ export function ApplicationDetailsPage({
         salaryRange: editSalary.trim() || null,
         location: editLocation.trim() || null,
         websiteId: editWebsiteId || null,
-        resumeId: editResumeId || null,
-        notes: editNotes.trim() || null
+        resumeId: editResumeId || null
       });
       setDetail(updated);
       syncEditFormFromDetail(updated);
@@ -241,27 +238,31 @@ export function ApplicationDetailsPage({
     await handleSaveHrSelection(remainingIds);
   };
 
-  const handleSaveQuickNotes = async (event: FormEvent<HTMLFormElement>) => {
+  const handleAddNote = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!detail) {
       return;
     }
-    setSavingNotes(true);
+    const trimmed = newNoteDraft.trim();
+    if (trimmed.length === 0) {
+      onNotify('Please enter a note before adding.', 'error');
+      return;
+    }
+    setSavingNote(true);
     try {
-      const updated = await updateJobApplication(detail.id, {
-        notes: quickNotesDraft.trim() || null
-      });
+      const updated = await addJobApplicationNote(detail.id, trimmed);
       setDetail(updated);
       syncEditFormFromDetail(updated);
-      setEditingNotesOnly(false);
-      onNotify('Application notes saved.');
+      setNewNoteDraft('');
+      setAddingNote(false);
+      onNotify('Note added to application.');
     } catch (error) {
       onNotify(
-        error instanceof Error ? error.message : 'Unable to save application notes.',
+        error instanceof Error ? error.message : 'Unable to add note.',
         'error'
       );
     } finally {
-      setSavingNotes(false);
+      setSavingNote(false);
     }
   };
 
@@ -577,16 +578,6 @@ export function ApplicationDetailsPage({
                   ) : null}
                 </div>
               </div>
-              <div className="field">
-                <label htmlFor="edit-job-notes">Notes</label>
-                <textarea
-                  id="edit-job-notes"
-                  name="notes"
-                  rows={2}
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                />
-              </div>
               <div className="inline-actions">
                 <button type="submit" className="btn btn-stripe btn-sm" disabled={savingEdit}>
                   {savingEdit ? 'Saving...' : 'Save changes'}
@@ -746,54 +737,62 @@ export function ApplicationDetailsPage({
         <article className="grid-panel span-two">
           <div className="panel-head-row">
             <h2>Notes</h2>
-            {!editingNotesOnly ? (
+            {!addingNote ? (
               <button
                 type="button"
                 className="btn btn-outline btn-sm"
                 onClick={() => {
-                  setQuickNotesDraft(detail.notes ?? '');
-                  setEditingNotesOnly(true);
+                  setNewNoteDraft('');
+                  setAddingNote(true);
                 }}
               >
-                {detail.notes ? 'Edit notes' : '+ Add notes'}
+                + Add note
               </button>
             ) : null}
           </div>
-          {editingNotesOnly ? (
-            <form className="dialog-form" onSubmit={handleSaveQuickNotes}>
+          {addingNote ? (
+            <form className="dialog-form job-note-form" onSubmit={handleAddNote}>
               <div className="field">
-                <label htmlFor="quick-job-notes" className="visually-hidden">
-                  Application notes
+                <label htmlFor="new-job-note" className="visually-hidden">
+                  New note
                 </label>
                 <textarea
-                  id="quick-job-notes"
-                  name="notes"
-                  rows={4}
+                  id="new-job-note"
+                  name="content"
+                  rows={3}
                   maxLength={5000}
-                  placeholder="Role context, referral, hold reason, interview feedback..."
-                  value={quickNotesDraft}
-                  onChange={(e) => setQuickNotesDraft(e.target.value)}
+                  placeholder="Add an update, interview feedback, or hold reason..."
+                  value={newNoteDraft}
+                  onChange={(e) => setNewNoteDraft(e.target.value)}
                 />
               </div>
               <div className="inline-actions">
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
-                  disabled={savingNotes}
+                  disabled={savingNote}
                   onClick={() => {
-                    setQuickNotesDraft(detail.notes ?? '');
-                    setEditingNotesOnly(false);
+                    setNewNoteDraft('');
+                    setAddingNote(false);
                   }}
                 >
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-stripe btn-sm" disabled={savingNotes}>
-                  {savingNotes ? 'Saving...' : 'Save notes'}
+                <button type="submit" className="btn btn-stripe btn-sm" disabled={savingNote}>
+                  {savingNote ? 'Adding...' : 'Add note'}
                 </button>
               </div>
             </form>
-          ) : detail.notes ? (
-            <p className="job-notes-text">{detail.notes}</p>
+          ) : null}
+          {detail.noteEntries && detail.noteEntries.length > 0 ? (
+            <ol className="timeline job-notes-list">
+              {detail.noteEntries.map((entry) => (
+                <li key={entry.id} className="job-note-item">
+                  <span className="job-note-date">{formatDateTime(entry.createdAt)}</span>
+                  <p className="job-notes-text">{entry.content}</p>
+                </li>
+              ))}
+            </ol>
           ) : (
             <p className="detail-sub">No notes added yet.</p>
           )}

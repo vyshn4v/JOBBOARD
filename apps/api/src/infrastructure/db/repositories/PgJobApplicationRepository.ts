@@ -4,6 +4,7 @@ import type {
   HrContactDto,
   JobApplicationDetailDto,
   JobApplicationListItemDto,
+  JobApplicationNoteDto,
   PaginatedResponseDto,
   PaginationParams,
   StatusHistoryEntryDto,
@@ -97,6 +98,11 @@ interface JobDetailRow {
     fromStatus: ApplicationStatus | null;
     toStatus: ApplicationStatus;
     changedAt: Date | string;
+  }>;
+  note_entries: Array<{
+    id: string;
+    content: string;
+    createdAt: Date | string;
   }>;
 }
 
@@ -205,7 +211,22 @@ const JOB_DETAIL_SELECT_SQL = `
         WHERE sh.job_application_id = j.id
       ),
       '[]'::json
-    ) AS status_history
+    ) AS status_history,
+    COALESCE(
+      (
+        SELECT json_agg(
+          json_build_object(
+            'id', n.id,
+            'content', n.content,
+            'createdAt', n.created_at
+          )
+          ORDER BY n.created_at DESC, n.id DESC
+        )
+        FROM job_application_notes n
+        WHERE n.job_application_id = j.id AND n.user_id = j.user_id
+      ),
+      '[]'::json
+    ) AS note_entries
   FROM job_applications j
   INNER JOIN companies c ON c.id = j.company_id
   LEFT JOIN resumes r ON r.id = j.resume_id AND r.user_id = j.user_id
@@ -267,6 +288,14 @@ function mapJobDetailRow(row: JobDetailRow): JobApplicationDetailDto {
       }))
     : [];
 
+  const noteEntries: JobApplicationNoteDto[] = Array.isArray(row.note_entries)
+    ? row.note_entries.map((entry) => ({
+        id: entry.id,
+        content: entry.content,
+        createdAt: toIsoString(entry.createdAt)
+      }))
+    : [];
+
   return {
     id: row.id,
     jobTitle: row.job_title,
@@ -289,6 +318,7 @@ function mapJobDetailRow(row: JobDetailRow): JobApplicationDetailDto {
     hrContacts,
     resume: row.resume ? mapResumeRow(row.resume) : null,
     statusHistory,
+    noteEntries,
     archivedAt: row.archived_at ? toIsoString(row.archived_at) : null,
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at)
@@ -431,6 +461,13 @@ function buildJobListWhere(
         OR COALESCE(j.location, '') ILIKE $${idx}
         OR COALESCE(j.job_url, '') ILIKE $${idx}
         OR COALESCE(j.notes, '') ILIKE $${idx}
+        OR EXISTS (
+          SELECT 1
+          FROM job_application_notes n2
+          WHERE n2.job_application_id = j.id
+            AND n2.user_id = j.user_id
+            AND n2.content ILIKE $${idx}
+        )
         OR COALESCE(w.url, '') ILIKE $${idx}
         OR EXISTS (
           SELECT 1
@@ -766,6 +803,13 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
            VALUES ($1, NULL, $2)`,
           [createdJobId, initialStatus]
         );
+        if (input.notes && input.notes.trim().length > 0) {
+          await client.query(
+            `INSERT INTO job_application_notes (job_application_id, user_id, content)
+             VALUES ($1, $2, $3)`,
+            [createdJobId, userId, input.notes.trim()]
+          );
+        }
 
         const detail = await queryJobDetailById(client, userId, createdJobId);
         if (!detail) {
@@ -814,6 +858,41 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
         );
       }
 
+      return queryJobDetailById(client, userId, jobId);
+    });
+  }
+
+  async addNote(
+    userId: string,
+    jobId: string,
+    content: string
+  ): Promise<JobApplicationDetailDto | null> {
+    if (!isUuid(userId) || !isUuid(jobId)) {
+      return null;
+    }
+    const db = requirePool(this.pool);
+    return withTransaction(db, async (client) => {
+      const existingRes = await client.query<{ id: string }>(
+        `SELECT id
+         FROM job_applications
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
+        [jobId, userId]
+      );
+      if (existingRes.rows.length === 0) {
+        return null;
+      }
+      await client.query(
+        `INSERT INTO job_application_notes (job_application_id, user_id, content)
+         VALUES ($1, $2, $3)`,
+        [jobId, userId, content]
+      );
+      await client.query(
+        `UPDATE job_applications
+         SET updated_at = NOW()
+         WHERE id = $1 AND user_id = $2`,
+        [jobId, userId]
+      );
       return queryJobDetailById(client, userId, jobId);
     });
   }

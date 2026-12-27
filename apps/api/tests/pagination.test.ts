@@ -234,6 +234,7 @@ test('All list HTTP endpoints support DB-level pagination while keeping array co
       throw new Error('unused');
     },
     updateStatus: async () => null,
+    addNote: async () => null,
     update: async () => null,
     setArchived: async () => null
   };

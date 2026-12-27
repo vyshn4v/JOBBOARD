@@ -1,10 +1,12 @@
 import type {
+  AddJobApplicationNoteInput,
   CreateJobApplicationInput,
   UpdateJobApplicationInput,
   UpdateJobArchiveInput,
   UpdateJobStatusInput
 } from '@jobboard/shared';
 import type {
+  AddJobApplicationNoteUseCase,
   CreateJobApplicationUseCase,
   GetJobApplicationDetailUseCase,
   ListJobApplicationsUseCase,
@@ -22,6 +24,7 @@ export interface JobControllerDependencies {
   createJob: CreateJobApplicationUseCase;
   updateJob: UpdateJobApplicationUseCase;
   updateJobStatus: UpdateJobStatusUseCase;
+  addJobNote: AddJobApplicationNoteUseCase;
   setJobArchive: SetJobArchiveUseCase;
 }
 
@@ -31,6 +34,7 @@ export interface JobController {
   create: RouteHandler;
   update: RouteHandler;
   updateStatus: RouteHandler;
+  addNote: RouteHandler;
   setArchived: RouteHandler;
 }
 
@@ -78,6 +82,14 @@ export function createJobController(deps: JobControllerDependencies): JobControl
       const body = await readJsonBody<UpdateJobStatusInput>(ctx.req);
       const updated = await deps.updateJobStatus.execute(auth.userId, jobId, body.status);
       sendJson(ctx.res, 200, updated);
+    },
+
+    async addNote(ctx) {
+      const auth = requireAuthContext(ctx);
+      const jobId = requireRouteParam(ctx, 'id');
+      const body = await readJsonBody<AddJobApplicationNoteInput>(ctx.req);
+      const updated = await deps.addJobNote.execute(auth.userId, jobId, body.content);
+      sendJson(ctx.res, 201, updated);
     },
 
     async setArchived(ctx) {

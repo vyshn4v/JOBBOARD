@@ -11,6 +11,12 @@ export interface StatusHistoryEntryDto {
   changedAt: string;
 }
 
+export interface JobApplicationNoteDto {
+  id: string;
+  content: string;
+  createdAt: string;
+}
+
 export interface JobApplicationListItemDto {
   id: string;
   jobTitle: string;
@@ -57,6 +63,7 @@ export interface JobApplicationDetailDto {
   hrContacts: HrContactDto[];
   resume: ResumeDto | null;
   statusHistory: StatusHistoryEntryDto[];
+  noteEntries?: JobApplicationNoteDto[];
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -83,6 +90,10 @@ export interface CreateJobApplicationInput {
 
 export interface UpdateJobStatusInput {
   status: ApplicationStatus;
+}
+
+export interface AddJobApplicationNoteInput {
+  content: string;
 }
 
 export interface UpdateJobArchiveInput {

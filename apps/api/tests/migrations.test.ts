@@ -233,4 +233,14 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   assert.match(holdStatusSql, /'HOLD'/);
   assert.match(holdStatusSql, /job_applications_status_chk/);
   assert.equal(forbiddenCommentPattern.test(holdStatusSql), false);
+
+  const jobNotesMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/016_job_application_notes.sql'
+  );
+  const jobNotesSql = fs.readFileSync(jobNotesMigrationPath, 'utf8');
+  assert.match(jobNotesSql, /CREATE TABLE IF NOT EXISTS job_application_notes/);
+  assert.match(jobNotesSql, /job_application_notes_job_created_idx/);
+  assert.match(jobNotesSql, /INSERT INTO job_application_notes/);
+  assert.equal(forbiddenCommentPattern.test(jobNotesSql), false);
 });

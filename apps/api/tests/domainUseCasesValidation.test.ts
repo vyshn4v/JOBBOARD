@@ -245,6 +245,7 @@ test('Job application use cases enforce status, date, company XOR, and resume ru
       } satisfies JobApplicationDetailDto;
     },
     updateStatus: async () => null,
+    addNote: async () => null,
     update: async () => null,
     setArchived: async () => null
   };

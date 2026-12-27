@@ -24,6 +24,7 @@ import {
   UpdateHrContactUseCase
 } from '../../application/useCases/hrs/HrUseCases.js';
 import {
+  AddJobApplicationNoteUseCase,
   CreateJobApplicationUseCase,
   GetJobApplicationDetailUseCase,
   ListJobApplicationsUseCase,
@@ -311,6 +312,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     createJob: new CreateJobApplicationUseCase(jobs, createResume),
     updateJob: new UpdateJobApplicationUseCase(jobs),
     updateJobStatus: new UpdateJobStatusUseCase(jobs),
+    addJobNote: new AddJobApplicationNoteUseCase(jobs),
     setJobArchive: new SetJobArchiveUseCase(jobs)
   });
 
@@ -449,6 +451,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   router.register('POST', '/api/jobs', requireAuth(jobController.create));
   router.register('PATCH', '/api/jobs/:id', requireAuth(jobController.update));
   router.register('PATCH', '/api/jobs/:id/status', requireAuth(jobController.updateStatus));
+  router.register('POST', '/api/jobs/:id/notes', requireAuth(jobController.addNote));
   router.register('PATCH', '/api/jobs/:id/archive', requireAuth(jobController.setArchived));
 
   router.register('GET', '/api/locations/countries', requireAuth(locationController.listCountries));

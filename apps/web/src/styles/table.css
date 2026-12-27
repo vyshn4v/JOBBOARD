@@ -378,6 +378,27 @@
   overflow-wrap: anywhere;
 }
 
+.job-note-form {
+  margin-block-end: 14px;
+}
+
+.job-notes-list {
+  gap: 12px;
+}
+
+.job-note-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.job-note-date {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .ul-row.is-read .hn-story-link,
 .ul-sublink-row.is-read .hn-story-link {
   color: var(--slate);

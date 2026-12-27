@@ -96,6 +96,19 @@ export function updateJobApplicationStatus(
   );
 }
 
+export function addJobApplicationNote(
+  jobId: string,
+  content: string
+): Promise<JobApplicationDetailDto> {
+  return apiRequest<JobApplicationDetailDto>(
+    `/api/jobs/${encodeURIComponent(jobId)}/notes`,
+    {
+      method: 'POST',
+      body: { content }
+    }
+  );
+}
+
 export function updateJobApplication(
   jobId: string,
   input: UpdateJobApplicationInput

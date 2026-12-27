@@ -274,6 +274,26 @@ export class UpdateJobApplicationUseCase {
   }
 }
 
+export class AddJobApplicationNoteUseCase {
+  constructor(private readonly jobs: JobApplicationRepository) {}
+
+  async execute(
+    userId: string,
+    jobId: string,
+    rawContent: unknown
+  ): Promise<JobApplicationDetailDto> {
+    const content = normalizeRequiredText(rawContent, 'content');
+    if (content.length > 5000) {
+      throw new DomainError('VALIDATION', 'Note must be 5000 characters or fewer.');
+    }
+    const updated = await this.jobs.addNote(userId, jobId, content);
+    if (!updated) {
+      throw new DomainError('NOT_FOUND', 'Job application not found.');
+    }
+    return updated;
+  }
+}
+
 export class SetJobArchiveUseCase {
   constructor(private readonly jobs: JobApplicationRepository) {}
 
