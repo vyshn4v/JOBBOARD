@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import type { AuthSession } from '../../../domain/entities/AuthSession.js';
 import type {
+  ActiveSessionWithUser,
   AuthSessionRepository,
   CreateAuthSessionParams
 } from '../../../domain/repositories/AuthSessionRepository.js';
@@ -14,6 +15,17 @@ interface AuthSessionRow {
   access_token_expires_at: Date;
   created_at: Date;
   expires_at: Date;
+}
+
+interface AuthSessionUserRow {
+  session_id: string;
+  user_id: string;
+  email: string;
+  full_name: string | null;
+  avatar_url: string | null;
+  drive_folder_id: string | null;
+  user_created_at: Date;
+  user_updated_at: Date;
 }
 
 function mapAuthSessionRow(row: AuthSessionRow): AuthSession {
@@ -86,6 +98,45 @@ export class PgAuthSessionRepository implements AuthSessionRepository {
     );
     const row = result.rows[0];
     return row ? mapAuthSessionRow(row) : null;
+  }
+
+  async findActiveSessionWithUser(sessionId: string): Promise<ActiveSessionWithUser | null> {
+    if (!isUuid(sessionId)) {
+      return null;
+    }
+    const db = requirePool(this.pool);
+    const result = await db.query<AuthSessionUserRow>(
+      `SELECT
+         s.id AS session_id,
+         u.id AS user_id,
+         u.email,
+         u.full_name,
+         u.avatar_url,
+         u.drive_folder_id,
+         u.created_at AS user_created_at,
+         u.updated_at AS user_updated_at
+       FROM auth_sessions s
+       INNER JOIN users u ON u.id = s.user_id
+       WHERE s.id = $1 AND s.expires_at > NOW()
+       LIMIT 1`,
+      [sessionId]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      return null;
+    }
+    return {
+      sessionId: row.session_id,
+      user: {
+        id: row.user_id,
+        email: row.email,
+        fullName: row.full_name,
+        avatarUrl: row.avatar_url,
+        driveFolderId: row.drive_folder_id,
+        createdAt: row.user_created_at,
+        updatedAt: row.user_updated_at
+      }
+    };
   }
 
   async updateAccessToken(

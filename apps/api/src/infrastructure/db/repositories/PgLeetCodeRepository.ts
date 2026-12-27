@@ -252,6 +252,8 @@ function buildBoardWhere(
 }
 
 export class PgLeetCodeRepository implements LeetCodeRepository {
+  private catalogTagsCache: LeetCodeTagOptionDto[] | null = null;
+
   constructor(private readonly pool: Pool | null) {}
 
   async getCatalogSyncStatus(staleThresholdMs: number): Promise<LeetCodeCatalogSyncStatusDto> {
@@ -372,6 +374,7 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
       ]
     );
 
+    this.catalogTagsCache = null;
     return items.length;
   }
 
@@ -396,9 +399,13 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
          last_synced_at = NOW()`,
       [remoteTotal, latestFrontendId]
     );
+    this.catalogTagsCache = null;
   }
 
   async listCatalogTags(): Promise<LeetCodeTagOptionDto[]> {
+    if (this.catalogTagsCache !== null) {
+      return this.catalogTagsCache.map((tag) => ({ ...tag }));
+    }
     const db = requirePool(this.pool);
     const result = await db.query<CatalogTagRow>(
       `SELECT
@@ -411,11 +418,13 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
        GROUP BY t->>'slug'
        ORDER BY question_count DESC, name ASC`
     );
-    return result.rows.map((row) => ({
+    const tags = result.rows.map((row) => ({
       name: row.name,
       slug: row.slug,
       questionCount: Number(row.question_count)
     }));
+    this.catalogTagsCache = tags;
+    return tags.map((tag) => ({ ...tag }));
   }
 
   async searchCatalog(
@@ -437,7 +446,6 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
 
     const params: unknown[] = [userId];
     const whereParts: string[] = [];
-    let cteClause = '';
 
     if (filters.query && filters.query.trim().length > 0) {
       const trimmed = filters.query.trim();
@@ -446,52 +454,53 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
       params.push(trimmed);
       const exactIdx = params.length;
       whereParts.push(
-        `(c.title ILIKE ${likeIdx} OR c.title_slug ILIKE ${likeIdx} OR c.frontend_question_id = ${exactIdx})`
+        `(c.title ILIKE $${likeIdx} OR c.title_slug ILIKE $${likeIdx} OR c.frontend_question_id = $${exactIdx})`
       );
     }
 
     if (filters.difficulty) {
       params.push(filters.difficulty);
-      whereParts.push(`c.difficulty = ${params.length}`);
+      whereParts.push(`c.difficulty = $${params.length}`);
     }
 
     if (filters.track) {
       params.push(filters.track);
-      whereParts.push(`c.track = ${params.length}`);
+      whereParts.push(`c.track = $${params.length}`);
     }
 
     if (filters.tag && filters.tag.trim().length > 0) {
       const trimmedTag = filters.tag.trim().toLowerCase();
       const normalizedSlug = trimmedTag.replace(/\s+/g, '-');
-      params.push(trimmedTag);
-      const exactLowerIdx = params.length;
-      params.push(normalizedSlug);
-      const exactSlugIdx = params.length;
-      params.push(`%${trimmedTag}%`);
-      const likeTagIdx = params.length;
+      const catalogTags = await this.listCatalogTags();
+      const exactSlugs = catalogTags
+        .filter(
+          (tag) =>
+            tag.slug.toLowerCase() === normalizedSlug ||
+            tag.name.toLowerCase() === trimmedTag
+        )
+        .map((tag) => tag.slug);
 
-      cteClause = `WITH exact_tag_match AS (
-        SELECT EXISTS (
-          SELECT 1
-          FROM leetcode_catalog_questions c2,
-               jsonb_array_elements(c2.topic_tags) AS t2
-          WHERE LOWER(t2->>'slug') = ${exactSlugIdx}
-             OR LOWER(t2->>'name') = ${exactLowerIdx}
-        ) AS has_exact
-      ) `;
-      whereParts.push(
-        `EXISTS (
-           SELECT 1
-           FROM jsonb_array_elements(c.topic_tags) AS t,
-                exact_tag_match m
-           WHERE CASE
-             WHEN m.has_exact THEN LOWER(t->>'slug') = ${exactSlugIdx} OR LOWER(t->>'name') = ${exactLowerIdx}
-             ELSE t->>'slug' ILIKE ${likeTagIdx}
-               OR t->>'name' ILIKE ${likeTagIdx}
-               OR REPLACE(t->>'slug', '-', ' ') ILIKE ${likeTagIdx}
-           END
-         )`
-      );
+      if (exactSlugs.length > 0) {
+        const matchClauses = exactSlugs.map((slug) => {
+          params.push(JSON.stringify([{ slug }]));
+          return `c.topic_tags @> $${params.length}::jsonb`;
+        });
+        whereParts.push(
+          matchClauses.length === 1 ? matchClauses[0]! : `(${matchClauses.join(' OR ')})`
+        );
+      } else {
+        params.push(`%${trimmedTag}%`);
+        const likeTagIdx = params.length;
+        whereParts.push(
+          `EXISTS (
+             SELECT 1
+             FROM jsonb_array_elements(c.topic_tags) AS t
+             WHERE t->>'slug' ILIKE $${likeTagIdx}
+               OR t->>'name' ILIKE $${likeTagIdx}
+               OR REPLACE(t->>'slug', '-', ' ') ILIKE $${likeTagIdx}
+           )`
+        );
+      }
     }
 
     const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
@@ -503,7 +512,7 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
 
     const [result, activeUnsolvedQuestion] = await Promise.all([
       db.query<CatalogSearchRow>(
-        `${cteClause}SELECT
+        `SELECT
            c.frontend_question_id,
            c.title,
            c.title_slug,
@@ -520,9 +529,9 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
          LEFT JOIN leetcode_questions q
            ON q.user_id = $1 AND LOWER(q.title_slug) = LOWER(c.title_slug)
          ${whereClause}
-         ORDER BY NULLIF(REGEXP_REPLACE(c.frontend_question_id, '[^0-9]', '', 'g'), '')::int ASC NULLS LAST,
+         ORDER BY c.frontend_question_num ASC NULLS LAST,
                   c.title ASC
-         LIMIT ${limitIdx} OFFSET ${offsetIdx}`,
+         LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
         params
       ),
       this.findActiveUnsolvedQuestion(userId)

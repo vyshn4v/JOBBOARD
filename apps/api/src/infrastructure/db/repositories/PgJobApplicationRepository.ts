@@ -150,11 +150,7 @@ const JOB_DETAIL_SELECT_SQL = `
             'linkedinUrl', h.linkedin_url,
             'roleTitle', h.role_title,
             'notes', h.notes,
-            'applicationCount', (
-              SELECT COUNT(*)::int
-              FROM job_application_hrs jah2
-              WHERE jah2.hr_contact_id = h.id
-            ),
+            'applicationCount', COALESCE(hr_counts.application_count, 0),
             'archivedAt', h.archived_at,
             'createdAt', h.created_at,
             'updatedAt', h.updated_at
@@ -164,6 +160,16 @@ const JOB_DETAIL_SELECT_SQL = `
         FROM job_application_hrs jah
         INNER JOIN hr_contacts h ON h.id = jah.hr_contact_id AND h.user_id = j.user_id
         LEFT JOIN companies hc ON hc.id = h.company_id AND hc.user_id = j.user_id
+        LEFT JOIN (
+          SELECT jah2.hr_contact_id, COUNT(*)::int AS application_count
+          FROM job_application_hrs jah2
+          WHERE jah2.hr_contact_id IN (
+            SELECT jah3.hr_contact_id
+            FROM job_application_hrs jah3
+            WHERE jah3.job_application_id = $2
+          )
+          GROUP BY jah2.hr_contact_id
+        ) hr_counts ON hr_counts.hr_contact_id = h.id
         WHERE jah.job_application_id = j.id
       ),
       '[]'::json

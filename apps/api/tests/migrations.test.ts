@@ -203,4 +203,16 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   assert.match(hnUnreadSql, /ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ/);
   assert.match(hnUnreadSql, /ADD COLUMN IF NOT EXISTS last_sync_error TEXT/);
   assert.equal(forbiddenCommentPattern.test(hnUnreadSql), false);
+
+  const queryPerfMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/013_query_performance_indexes.sql'
+  );
+  const queryPerfSql = fs.readFileSync(queryPerfMigrationPath, 'utf8');
+  assert.match(queryPerfSql, /CREATE EXTENSION IF NOT EXISTS pg_trgm/);
+  assert.match(queryPerfSql, /gin_trgm_ops/);
+  assert.match(queryPerfSql, /jsonb_path_ops/);
+  assert.match(queryPerfSql, /frontend_question_num/);
+  assert.match(queryPerfSql, /leetcode_catalog_frontend_num_idx/);
+  assert.equal(forbiddenCommentPattern.test(queryPerfSql), false);
 });

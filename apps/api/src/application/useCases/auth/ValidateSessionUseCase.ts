@@ -19,14 +19,28 @@ export class ValidateSessionUseCase {
       return null;
     }
 
-    const session = await this.authSessions.findActiveById(sessionId);
-    if (!session) {
-      return null;
-    }
+    let sessionIdToReturn: string;
+    let user: User;
 
-    const user = await this.users.findById(session.userId);
-    if (!user) {
-      return null;
+    if (typeof this.authSessions.findActiveSessionWithUser === 'function') {
+      const joined = await this.authSessions.findActiveSessionWithUser(sessionId);
+      if (!joined) {
+        return null;
+      }
+      sessionIdToReturn = joined.sessionId;
+      user = joined.user;
+    } else {
+      const session = await this.authSessions.findActiveById(sessionId);
+      if (!session) {
+        return null;
+      }
+
+      const foundUser = await this.users.findById(session.userId);
+      if (!foundUser) {
+        return null;
+      }
+      sessionIdToReturn = session.id;
+      user = foundUser;
     }
 
     const expectedEmail = this.allowedEmail.trim().toLowerCase();
@@ -35,7 +49,7 @@ export class ValidateSessionUseCase {
     }
 
     return {
-      sessionId: session.id,
+      sessionId: sessionIdToReturn,
       user
     };
   }
