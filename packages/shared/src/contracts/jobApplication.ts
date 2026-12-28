@@ -36,6 +36,8 @@ export interface JobApplicationListItemDto {
   resumeTitle: string | null;
   resumeVersion?: number | null;
   resumeDriveUrl: string | null;
+  cautionedAt: string | null;
+  cautionReason: string | null;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -58,15 +60,33 @@ export interface JobApplicationDetailDto {
     location: string | null;
     notes: string | null;
     websites: CompanyWebsiteDto[];
+    cautiousApplicationCount: number;
   };
   selectedWebsite: CompanyWebsiteDto | null;
   hrContacts: HrContactDto[];
   resume: ResumeDto | null;
   statusHistory: StatusHistoryEntryDto[];
   noteEntries?: JobApplicationNoteDto[];
+  cautionedAt: string | null;
+  cautionReason: string | null;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CautiousApplicationMatchDto {
+  id: string;
+  jobTitle: string;
+  companyId: string;
+  companyName: string;
+  status: ApplicationStatus;
+  appliedAt: string;
+  cautionedAt: string;
+  cautionReason: string | null;
+  archivedAt: string | null;
+  matchedCompany: boolean;
+  matchedHrIds: string[];
+  hrContacts: Pick<HrContactDto, 'id' | 'fullName' | 'roleTitle' | 'email'>[];
 }
 
 export interface CreateJobApplicationInput {
@@ -98,6 +118,11 @@ export interface AddJobApplicationNoteInput {
 
 export interface UpdateJobArchiveInput {
   archived: boolean;
+}
+
+export interface UpdateJobCautionInput {
+  cautious: boolean;
+  reason?: string | null;
 }
 
 export interface UpdateJobApplicationInput {

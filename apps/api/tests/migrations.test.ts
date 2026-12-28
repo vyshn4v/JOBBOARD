@@ -243,4 +243,15 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   assert.match(jobNotesSql, /job_application_notes_job_created_idx/);
   assert.match(jobNotesSql, /INSERT INTO job_application_notes/);
   assert.equal(forbiddenCommentPattern.test(jobNotesSql), false);
+
+  const jobCautionMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/017_job_application_caution.sql'
+  );
+  const jobCautionSql = fs.readFileSync(jobCautionMigrationPath, 'utf8');
+  assert.match(jobCautionSql, /ADD COLUMN IF NOT EXISTS cautioned_at TIMESTAMPTZ/);
+  assert.match(jobCautionSql, /ADD COLUMN IF NOT EXISTS caution_reason TEXT/);
+  assert.match(jobCautionSql, /job_applications_caution_consistency_chk/);
+  assert.match(jobCautionSql, /job_applications_user_company_cautioned_idx/);
+  assert.equal(forbiddenCommentPattern.test(jobCautionSql), false);
 });

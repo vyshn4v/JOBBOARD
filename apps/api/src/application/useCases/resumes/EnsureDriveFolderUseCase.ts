@@ -1,6 +1,8 @@
 import { DomainError } from '../../../domain/errors/DomainError.js';
 import type { UserRepository } from '../../../domain/repositories/UserRepository.js';
 import type { DriveStoragePort } from '../../../domain/services/DriveStoragePort.js';
+import type { CachePort } from '../../../domain/services/CachePort.js';
+import { cacheScopes, invalidateCacheScopes } from '../../cache/cacheKeys.js';
 import type { ResolveGoogleAccessTokenUseCase } from '../auth/ResolveGoogleAccessTokenUseCase.js';
 
 export interface DriveFolderInfo {
@@ -31,7 +33,8 @@ export class EnsureDriveFolderUseCase {
     private readonly driveStorage: DriveStoragePort,
     private readonly resolveAccessToken: ResolveGoogleAccessTokenUseCase,
     private readonly configuredFolderId: string,
-    private readonly defaultFolderName = 'JOBBOARD Resumes'
+    private readonly defaultFolderName = 'JOBBOARD Resumes',
+    private readonly cache?: CachePort
   ) {}
 
   async getStatus(userId: string): Promise<DriveFolderInfo> {
@@ -77,6 +80,7 @@ export class EnsureDriveFolderUseCase {
       this.defaultFolderName
     );
     await this.users.updateDriveFolderId(userId, folderId);
+    await invalidateCacheScopes(this.cache, [cacheScopes.authUser(userId)]);
 
     return {
       folderId,

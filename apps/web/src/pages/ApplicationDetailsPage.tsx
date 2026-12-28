@@ -3,14 +3,17 @@ import {
   addJobApplicationNote,
   fetchJobApplicationDetail,
   setJobApplicationArchived,
+  setJobApplicationCaution,
   updateJobApplication,
   updateJobApplicationStatus
 } from '../api/jobsApi.js';
+import { CautionBadge } from '../components/common/CautionBadge.js';
 import { ConfirmDialog } from '../components/common/ConfirmDialog.js';
 import { HrMultiSelect } from '../components/common/HrMultiSelect.js';
 import { LocationPicker } from '../components/common/LocationPicker.js';
 import { ModalDialog } from '../components/common/ModalDialog.js';
 import { StatusBadge } from '../components/common/StatusBadge.js';
+import { CautionModal } from '../components/modals/CautionModal.js';
 import { HrModal } from '../components/modals/HrModal.js';
 import { WebsiteModal } from '../components/modals/WebsiteModal.js';
 import {
@@ -81,6 +84,9 @@ export function ApplicationDetailsPage({
   const [selectedAttachIds, setSelectedAttachIds] = useState<Set<string>>(new Set());
   const [createHrOpen, setCreateHrOpen] = useState(false);
   const [addWebsiteOpen, setAddWebsiteOpen] = useState(false);
+  const [cautionModalOpen, setCautionModalOpen] = useState(false);
+  const [removeCautionOpen, setRemoveCautionOpen] = useState(false);
+  const [updatingCaution, setUpdatingCaution] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [updatingArchive, setUpdatingArchive] = useState(false);
 
@@ -266,6 +272,28 @@ export function ApplicationDetailsPage({
     }
   };
 
+  const handleClearCaution = async () => {
+    if (!detail) {
+      return;
+    }
+    setUpdatingCaution(true);
+    try {
+      const updated = await setJobApplicationCaution(detail.id, { cautious: false });
+      setDetail(updated);
+      syncEditFormFromDetail(updated);
+      setRemoveCautionOpen(false);
+      await onRefreshShared();
+      onNotify(`Removed caution flag from ${detail.jobTitle}.`);
+    } catch (error) {
+      onNotify(
+        error instanceof Error ? error.message : 'Unable to remove caution flag.',
+        'error'
+      );
+    } finally {
+      setUpdatingCaution(false);
+    }
+  };
+
   const handleSetArchived = async (archived: boolean) => {
     if (!detail) {
       return;
@@ -322,6 +350,9 @@ export function ApplicationDetailsPage({
   }
 
   const companyHref = detail.selectedWebsite?.url ?? detail.company.websites[0]?.url ?? null;
+  const otherCautiousCount = detail.cautionedAt
+    ? Math.max(0, detail.company.cautiousApplicationCount - 1)
+    : detail.company.cautiousApplicationCount;
 
   return (
     <section className="stripe-container narrow-container">
@@ -336,29 +367,43 @@ export function ApplicationDetailsPage({
         >
           {detail.archivedAt ? '‹ Back to archive' : '‹ Back to applications'}
         </a>
-        {detail.archivedAt ? (
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            disabled={updatingArchive}
-            onClick={() => handleSetArchived(false)}
-          >
-            {updatingArchive ? 'Restoring...' : 'Restore to active'}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => setArchiveOpen(true)}
-          >
-            Archive application
-          </button>
-        )}
+        <div className="action-cell-group">
+          {!detail.cautionedAt ? (
+            <button
+              type="button"
+              className="btn btn-caution btn-sm"
+              onClick={() => setCautionModalOpen(true)}
+            >
+              Mark as cautious
+            </button>
+          ) : null}
+          {detail.archivedAt ? (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={updatingArchive}
+              onClick={() => handleSetArchived(false)}
+            >
+              {updatingArchive ? 'Restoring...' : 'Restore to active'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setArchiveOpen(true)}
+            >
+              Archive application
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="detail-hero">
         <div>
-          <h1>{detail.jobTitle}</h1>
+          <div className="caution-inline-row">
+            <h1>{detail.jobTitle}</h1>
+            {detail.cautionedAt ? <CautionBadge /> : null}
+          </div>
           <p className="detail-sub">
             {detail.company.name} • Applied {detail.appliedAt}
             {detail.archivedAt ? ` • Archived ${detail.archivedAt.slice(0, 10)}` : ''}
@@ -390,6 +435,56 @@ export function ApplicationDetailsPage({
           </button>
         </div>
       </div>
+
+      {detail.cautionedAt ? (
+        <div className="caution-banner" role="status" aria-live="polite">
+          <div className="caution-banner-head-row">
+            <div className="caution-banner-head">
+              <span className="caution-banner-title">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+                  <line x1="12" y1="9" x2="12" y2="13" />
+                  <line x1="12" y1="17" x2="12.01" y2="17" />
+                </svg>
+                <span>Marked as cautious</span>
+              </span>
+              <span className="caution-banner-meta">
+                Flagged on {formatDateTime(detail.cautionedAt)} • Future applications to{' '}
+                {detail.company.name} or with linked HR contacts will show this warning.
+              </span>
+            </div>
+            <div className="action-cell-group">
+              <button
+                type="button"
+                className="btn btn-caution btn-sm"
+                onClick={() => setCautionModalOpen(true)}
+              >
+                Edit reason
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setRemoveCautionOpen(true)}
+              >
+                Remove caution
+              </button>
+            </div>
+          </div>
+          <p className="caution-reason-text">
+            {detail.cautionReason ?? 'No reason recorded.'}
+          </p>
+        </div>
+      ) : null}
 
       <div className="stripe-grid-cards">
         <article className="grid-panel">
@@ -609,7 +704,23 @@ export function ApplicationDetailsPage({
           </div>
           <dl className="detail-dl">
             <dt>Company</dt>
-            <dd>{detail.company.name}</dd>
+            <dd>
+              <div className="caution-inline-row">
+                <span>{detail.company.name}</span>
+                {detail.company.cautiousApplicationCount > 0 ? (
+                  <CautionBadge count={detail.company.cautiousApplicationCount} />
+                ) : null}
+              </div>
+              {otherCautiousCount > 0 ? (
+                <div className="detail-caution-note">
+                  {otherCautiousCount}{' '}
+                  {otherCautiousCount === 1
+                    ? 'other application at this company is'
+                    : 'other applications at this company are'}{' '}
+                  marked cautious.
+                </div>
+              ) : null}
+            </dd>
             <dt>Industry</dt>
             <dd>{detail.company.industry || '—'}</dd>
             <dt>Location</dt>
@@ -662,13 +773,18 @@ export function ApplicationDetailsPage({
             detail.hrContacts.map((hr) => (
               <div key={hr.id} className="hr-detail-item">
                 <div>
-                  <button
-                    type="button"
-                    className="role-link-btn"
-                    onClick={() => onNavigate(`/hrs/${hr.id}`)}
-                  >
-                    {hr.fullName}
-                  </button>{' '}
+                  <div className="caution-inline-row">
+                    <button
+                      type="button"
+                      className="role-link-btn"
+                      onClick={() => onNavigate(`/hrs/${hr.id}`)}
+                    >
+                      {hr.fullName}
+                    </button>
+                    {hr.cautiousApplicationCount > 0 ? (
+                      <CautionBadge count={hr.cautiousApplicationCount} />
+                    ) : null}
+                  </div>
                   <span className="role-sub">{hr.roleTitle || 'HR Contact'}</span>
                   <div className="role-sub">
                     {hr.email || 'No email'} {hr.phone ? `• ${hr.phone}` : ''}
@@ -873,6 +989,7 @@ export function ApplicationDetailsPage({
             websites: detail.company.websites,
             hrCount: 0,
             applicationCount: 0,
+            cautiousApplicationCount: detail.company.cautiousApplicationCount,
             archivedAt: null,
             createdAt: '',
             updatedAt: ''
@@ -915,6 +1032,38 @@ export function ApplicationDetailsPage({
         busy={savingEdit}
         onCancel={() => setConfirmSaveOpen(false)}
         onConfirm={handleConfirmRoleUpdate}
+      />
+
+      <CautionModal
+        open={cautionModalOpen}
+        jobId={detail.id}
+        jobTitle={detail.jobTitle}
+        companyName={detail.company.name}
+        isCurrentlyCautious={detail.cautionedAt !== null}
+        initialReason={detail.cautionReason}
+        onClose={() => setCautionModalOpen(false)}
+        onUpdated={async (updated) => {
+          setDetail(updated);
+          syncEditFormFromDetail(updated);
+          await onRefreshShared();
+        }}
+        onNotify={onNotify}
+      />
+
+      <ConfirmDialog
+        open={removeCautionOpen}
+        title="Remove caution flag?"
+        description={
+          <>
+            Remove the cautious flag and recorded reason from <strong>{detail.jobTitle}</strong>{' '}
+            at <strong>{detail.company.name}</strong>?
+          </>
+        }
+        confirmLabel="Remove caution"
+        busyLabel="Removing..."
+        busy={updatingCaution}
+        onCancel={() => setRemoveCautionOpen(false)}
+        onConfirm={handleClearCaution}
       />
 
       <ConfirmDialog

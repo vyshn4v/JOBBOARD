@@ -4,7 +4,14 @@ import type {
   LocationStateDto
 } from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
+import type { CachePort } from '../../../domain/services/CachePort.js';
 import type { LocationCatalogPort } from '../../../domain/services/LocationCatalogPort.js';
+import {
+  CACHE_TTLS,
+  cacheKeys,
+  cacheScopes,
+  getOrSetCache
+} from '../../cache/cacheKeys.js';
 
 const ISO_CODE_PATTERN = /^[A-Za-z0-9-]{1,10}$/;
 
@@ -17,28 +24,61 @@ function normalizeIsoCode(rawValue: string, label: string): string {
 }
 
 export class ListCountriesUseCase {
-  constructor(private readonly catalog: LocationCatalogPort) {}
+  constructor(
+    private readonly catalog: LocationCatalogPort,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(): Promise<LocationCountryDto[]> {
-    return this.catalog.listCountries();
+    return getOrSetCache(
+      this.cache,
+      cacheKeys.locationsCountries(),
+      {
+        ttlSeconds: CACHE_TTLS.locations,
+        scopes: [cacheScopes.locations]
+      },
+      () => this.catalog.listCountries()
+    );
   }
 }
 
 export class ListStatesUseCase {
-  constructor(private readonly catalog: LocationCatalogPort) {}
+  constructor(
+    private readonly catalog: LocationCatalogPort,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(countryIso2: string): Promise<LocationStateDto[]> {
-    return this.catalog.listStates(normalizeIsoCode(countryIso2, 'country'));
+    const country = normalizeIsoCode(countryIso2, 'country');
+    return getOrSetCache(
+      this.cache,
+      cacheKeys.locationsStates(country),
+      {
+        ttlSeconds: CACHE_TTLS.locations,
+        scopes: [cacheScopes.locations]
+      },
+      () => this.catalog.listStates(country)
+    );
   }
 }
 
 export class ListCitiesUseCase {
-  constructor(private readonly catalog: LocationCatalogPort) {}
+  constructor(
+    private readonly catalog: LocationCatalogPort,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(countryIso2: string, stateIso2: string): Promise<LocationCityDto[]> {
-    return this.catalog.listCities(
-      normalizeIsoCode(countryIso2, 'country'),
-      normalizeIsoCode(stateIso2, 'state')
+    const country = normalizeIsoCode(countryIso2, 'country');
+    const state = normalizeIsoCode(stateIso2, 'state');
+    return getOrSetCache(
+      this.cache,
+      cacheKeys.locationsCities(country, state),
+      {
+        ttlSeconds: CACHE_TTLS.locations,
+        scopes: [cacheScopes.locations]
+      },
+      () => this.catalog.listCities(country, state)
     );
   }
 }

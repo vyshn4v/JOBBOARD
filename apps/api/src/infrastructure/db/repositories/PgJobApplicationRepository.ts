@@ -1,5 +1,6 @@
 import type {
   ApplicationStatus,
+  CautiousApplicationMatchDto,
   CreateJobApplicationInput,
   HrContactDto,
   JobApplicationDetailDto,
@@ -14,6 +15,7 @@ import type { Pool, PoolClient } from 'pg';
 import { extractBaseFileName } from '../../../application/useCases/resumes/resumeVersioning.js';
 import { DomainError } from '../../../domain/errors/DomainError.js';
 import type {
+  CautionLookupParams,
   JobApplicationFilters,
   JobApplicationRepository
 } from '../../../domain/repositories/JobApplicationRepository.js';
@@ -52,9 +54,26 @@ interface JobListRow {
   resume_title: string | null;
   resume_version: number | null;
   resume_drive_url: string | null;
+  cautioned_at: Date | null;
+  caution_reason: string | null;
   archived_at: Date | null;
   created_at: Date;
   updated_at: Date;
+}
+
+interface CautiousMatchRow {
+  id: string;
+  job_title: string;
+  company_id: string;
+  company_name: string;
+  status: ApplicationStatus;
+  applied_at: string;
+  cautioned_at: Date;
+  caution_reason: string | null;
+  archived_at: Date | null;
+  matched_company: boolean;
+  matched_hr_ids: string[];
+  hr_contacts: Pick<HrContactDto, 'id' | 'fullName' | 'roleTitle' | 'email'>[];
 }
 
 interface JobDetailRow {
@@ -68,6 +87,8 @@ interface JobDetailRow {
   location: string | null;
   notes: string | null;
   website_id: string | null;
+  cautioned_at: Date | null;
+  caution_reason: string | null;
   archived_at: Date | null;
   created_at: Date;
   updated_at: Date;
@@ -76,6 +97,7 @@ interface JobDetailRow {
   company_industry: string | null;
   company_location: string | null;
   company_notes: string | null;
+  company_cautious_application_count: number;
   company_websites: WebsiteRowLike[];
   hr_contacts: Array<{
     id: string;
@@ -88,6 +110,7 @@ interface JobDetailRow {
     roleTitle: string | null;
     notes: string | null;
     applicationCount: number;
+    cautiousApplicationCount: number;
     archivedAt: Date | string | null;
     createdAt: Date | string;
     updatedAt: Date | string;
@@ -118,6 +141,8 @@ const JOB_DETAIL_SELECT_SQL = `
     j.location,
     j.notes,
     j.website_id,
+    j.cautioned_at,
+    j.caution_reason,
     j.archived_at,
     j.created_at,
     j.updated_at,
@@ -126,6 +151,11 @@ const JOB_DETAIL_SELECT_SQL = `
     c.industry AS company_industry,
     c.location AS company_location,
     c.notes AS company_notes,
+    (
+      SELECT COUNT(*)::int
+      FROM job_applications jc
+      WHERE jc.company_id = c.id AND jc.user_id = j.user_id AND jc.cautioned_at IS NOT NULL
+    ) AS company_cautious_application_count,
     COALESCE(
       (
         SELECT json_agg(
@@ -158,6 +188,7 @@ const JOB_DETAIL_SELECT_SQL = `
             'roleTitle', h.role_title,
             'notes', h.notes,
             'applicationCount', COALESCE(hr_counts.application_count, 0),
+            'cautiousApplicationCount', COALESCE(hr_counts.cautious_application_count, 0),
             'archivedAt', h.archived_at,
             'createdAt', h.created_at,
             'updatedAt', h.updated_at
@@ -168,8 +199,12 @@ const JOB_DETAIL_SELECT_SQL = `
         INNER JOIN hr_contacts h ON h.id = jah.hr_contact_id AND h.user_id = j.user_id
         LEFT JOIN companies hc ON hc.id = h.company_id AND hc.user_id = j.user_id
         LEFT JOIN (
-          SELECT jah2.hr_contact_id, COUNT(*)::int AS application_count
+          SELECT
+            jah2.hr_contact_id,
+            COUNT(*)::int AS application_count,
+            COUNT(*) FILTER (WHERE ja2.cautioned_at IS NOT NULL)::int AS cautious_application_count
           FROM job_application_hrs jah2
+          INNER JOIN job_applications ja2 ON ja2.id = jah2.job_application_id AND ja2.user_id = $1
           WHERE jah2.hr_contact_id IN (
             SELECT jah3.hr_contact_id
             FROM job_application_hrs jah3
@@ -254,9 +289,28 @@ function mapJobListRow(row: JobListRow): JobApplicationListItemDto {
     resumeTitle: row.resume_title,
     resumeVersion: row.resume_version !== null && row.resume_version !== undefined ? Number(row.resume_version) : null,
     resumeDriveUrl: row.resume_drive_url,
+    cautionedAt: row.cautioned_at ? toIsoString(row.cautioned_at) : null,
+    cautionReason: row.caution_reason,
     archivedAt: row.archived_at ? toIsoString(row.archived_at) : null,
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at)
+  };
+}
+
+function mapCautiousMatchRow(row: CautiousMatchRow): CautiousApplicationMatchDto {
+  return {
+    id: row.id,
+    jobTitle: row.job_title,
+    companyId: row.company_id,
+    companyName: row.company_name,
+    status: row.status,
+    appliedAt: row.applied_at,
+    cautionedAt: toIsoString(row.cautioned_at),
+    cautionReason: row.caution_reason,
+    archivedAt: row.archived_at ? toIsoString(row.archived_at) : null,
+    matchedCompany: Boolean(row.matched_company),
+    matchedHrIds: Array.isArray(row.matched_hr_ids) ? row.matched_hr_ids : [],
+    hrContacts: Array.isArray(row.hr_contacts) ? row.hr_contacts : []
   };
 }
 
@@ -273,6 +327,7 @@ function mapJobDetailRow(row: JobDetailRow): JobApplicationDetailDto {
     ? row.hr_contacts.map((hr) => ({
         ...hr,
         applicationCount: Number(hr.applicationCount ?? 0),
+        cautiousApplicationCount: Number(hr.cautiousApplicationCount ?? 0),
         archivedAt: hr.archivedAt ? toIsoString(hr.archivedAt) : null,
         createdAt: toIsoString(hr.createdAt),
         updatedAt: toIsoString(hr.updatedAt)
@@ -312,13 +367,16 @@ function mapJobDetailRow(row: JobDetailRow): JobApplicationDetailDto {
       industry: row.company_industry,
       location: row.company_location,
       notes: row.company_notes,
-      websites
+      websites,
+      cautiousApplicationCount: Number(row.company_cautious_application_count ?? 0)
     },
     selectedWebsite,
     hrContacts,
     resume: row.resume ? mapResumeRow(row.resume) : null,
     statusHistory,
     noteEntries,
+    cautionedAt: row.cautioned_at ? toIsoString(row.cautioned_at) : null,
+    cautionReason: row.caution_reason,
     archivedAt: row.archived_at ? toIsoString(row.archived_at) : null,
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at)
@@ -427,6 +485,8 @@ const JOB_LIST_SELECT_COLUMNS = `
   r.title AS resume_title,
   r.version AS resume_version,
   r.drive_url AS resume_drive_url,
+  j.cautioned_at,
+  j.caution_reason,
   j.archived_at,
   j.created_at,
   j.updated_at
@@ -451,6 +511,11 @@ function buildJobListWhere(
     params.push(filters.companyId);
     whereParts.push(`j.company_id = $${params.length}`);
   }
+  if (filters?.cautious === true) {
+    whereParts.push('j.cautioned_at IS NOT NULL');
+  } else if (filters?.cautious === false) {
+    whereParts.push('j.cautioned_at IS NULL');
+  }
   if (filters?.query && filters.query.trim().length > 0) {
     params.push(`%${filters.query.trim()}%`);
     const idx = params.length;
@@ -461,6 +526,7 @@ function buildJobListWhere(
         OR COALESCE(j.location, '') ILIKE $${idx}
         OR COALESCE(j.job_url, '') ILIKE $${idx}
         OR COALESCE(j.notes, '') ILIKE $${idx}
+        OR COALESCE(j.caution_reason, '') ILIKE $${idx}
         OR EXISTS (
           SELECT 1
           FROM job_application_notes n2
@@ -573,6 +639,89 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
   async findDetailById(userId: string, jobId: string): Promise<JobApplicationDetailDto | null> {
     const db = requirePool(this.pool);
     return queryJobDetailById(db, userId, jobId);
+  }
+
+  async findCautiousMatches(
+    userId: string,
+    params: CautionLookupParams
+  ): Promise<CautiousApplicationMatchDto[]> {
+    if (!isUuid(userId)) {
+      return [];
+    }
+
+    const companyId = params.companyId && isUuid(params.companyId) ? params.companyId : null;
+    const companyName = params.companyName?.trim() || null;
+    const hrIds = (params.hrIds ?? []).filter(isUuid);
+
+    if (!companyId && !companyName && hrIds.length === 0) {
+      return [];
+    }
+
+    const db = requirePool(this.pool);
+    const result = await db.query<CautiousMatchRow>(
+      `SELECT
+         j.id,
+         j.job_title,
+         j.company_id,
+         c.name AS company_name,
+         j.status,
+         TO_CHAR(j.applied_at, 'YYYY-MM-DD') AS applied_at,
+         j.cautioned_at,
+         j.caution_reason,
+         j.archived_at,
+         (
+           ($2::uuid IS NOT NULL AND j.company_id = $2::uuid)
+           OR ($3::text IS NOT NULL AND LOWER(BTRIM(c.name)) = LOWER(BTRIM($3::text)))
+         ) AS matched_company,
+         COALESCE(
+           (
+             SELECT ARRAY_AGG(jah_m.hr_contact_id ORDER BY jah_m.is_primary DESC, jah_m.hr_contact_id ASC)
+             FROM job_application_hrs jah_m
+             WHERE jah_m.job_application_id = j.id
+               AND CARDINALITY($4::uuid[]) > 0
+               AND jah_m.hr_contact_id = ANY($4::uuid[])
+           ),
+           ARRAY[]::uuid[]
+         ) AS matched_hr_ids,
+         COALESCE(
+           (
+             SELECT json_agg(
+               json_build_object(
+                 'id', h.id,
+                 'fullName', h.full_name,
+                 'roleTitle', h.role_title,
+                 'email', h.email
+               )
+               ORDER BY jah.is_primary DESC, h.full_name ASC
+             )
+             FROM job_application_hrs jah
+             INNER JOIN hr_contacts h ON h.id = jah.hr_contact_id AND h.user_id = j.user_id
+             WHERE jah.job_application_id = j.id
+           ),
+           '[]'::json
+         ) AS hr_contacts
+       FROM job_applications j
+       INNER JOIN companies c ON c.id = j.company_id
+       WHERE j.user_id = $1
+         AND j.cautioned_at IS NOT NULL
+         AND (
+           ($2::uuid IS NOT NULL AND j.company_id = $2::uuid)
+           OR ($3::text IS NOT NULL AND LOWER(BTRIM(c.name)) = LOWER(BTRIM($3::text)))
+           OR (
+             CARDINALITY($4::uuid[]) > 0
+             AND EXISTS (
+               SELECT 1
+               FROM job_application_hrs jah_f
+               WHERE jah_f.job_application_id = j.id
+                 AND jah_f.hr_contact_id = ANY($4::uuid[])
+             )
+           )
+         )
+       ORDER BY j.cautioned_at DESC, j.applied_at DESC, j.id DESC`,
+      [userId, companyId, companyName, hrIds]
+    );
+
+    return result.rows.map(mapCautiousMatchRow);
   }
 
   async createAtomic(
@@ -1010,6 +1159,40 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
     } catch (error) {
       throwMappedPgError(error, 'Conflict while updating job application.');
     }
+  }
+
+  async setCaution(
+    userId: string,
+    jobId: string,
+    cautious: boolean,
+    reason: string | null
+  ): Promise<JobApplicationDetailDto | null> {
+    if (!isUuid(userId) || !isUuid(jobId)) {
+      return null;
+    }
+    const db = requirePool(this.pool);
+    return withTransaction(db, async (client) => {
+      const updated = await client.query<{ id: string }>(
+        `UPDATE job_applications
+         SET
+           cautioned_at = CASE
+             WHEN $3::boolean THEN COALESCE(cautioned_at, NOW())
+             ELSE NULL
+           END,
+           caution_reason = CASE
+             WHEN $3::boolean THEN $4::text
+             ELSE NULL
+           END,
+           updated_at = NOW()
+         WHERE id = $1 AND user_id = $2
+         RETURNING id`,
+        [jobId, userId, cautious, cautious ? reason : null]
+      );
+      if ((updated.rowCount ?? 0) === 0) {
+        return null;
+      }
+      return queryJobDetailById(client, userId, jobId);
+    });
   }
 
   async setArchived(

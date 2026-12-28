@@ -130,6 +130,8 @@ test('All list HTTP endpoints support DB-level pagination while keeping array co
     resumeId: null,
     resumeTitle: null,
     resumeDriveUrl: null,
+    cautionedAt: null,
+    cautionReason: null,
     archivedAt: null,
     createdAt: nowIso,
     updatedAt: nowIso
@@ -143,6 +145,7 @@ test('All list HTTP endpoints support DB-level pagination while keeping array co
     websites: [],
     hrCount: 0,
     applicationCount: idx,
+    cautiousApplicationCount: 0,
     archivedAt: null,
     createdAt: nowIso,
     updatedAt: nowIso
@@ -158,6 +161,7 @@ test('All list HTTP endpoints support DB-level pagination while keeping array co
     roleTitle: null,
     notes: null,
     applicationCount: 0,
+    cautiousApplicationCount: 0,
     archivedAt: null,
     createdAt: nowIso,
     updatedAt: nowIso
@@ -230,12 +234,14 @@ test('All list HTTP endpoints support DB-level pagination while keeping array co
     listByUser: async () => jobItems,
     listPageByUser: async (_uid, _filters, pagination) => slicePage(jobItems, pagination),
     findDetailById: async () => null,
+    findCautiousMatches: async () => [],
     createAtomic: async () => {
       throw new Error('unused');
     },
     updateStatus: async () => null,
     addNote: async () => null,
     update: async () => null,
+    setCaution: async () => null,
     setArchived: async () => null
   };
   const companies: CompanyRepository = {

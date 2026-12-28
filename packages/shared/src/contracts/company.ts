@@ -9,6 +9,7 @@ export interface CompanyDto {
   websites: CompanyWebsiteDto[];
   hrCount: number;
   applicationCount: number;
+  cautiousApplicationCount: number;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;

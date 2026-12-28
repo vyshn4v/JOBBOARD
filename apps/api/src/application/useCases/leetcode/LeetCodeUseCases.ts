@@ -26,7 +26,16 @@ import type {
   LeetCodeRepository,
   UpsertBoardQuestionParams
 } from '../../../domain/repositories/LeetCodeRepository.js';
+import type { CachePort } from '../../../domain/services/CachePort.js';
 import type { LeetCodeCatalogPort } from '../../../domain/services/LeetCodeCatalogPort.js';
+import {
+  CACHE_TTLS,
+  cacheKeys,
+  cacheScopes,
+  getLocalIsoDateKey,
+  getOrSetCache,
+  invalidateCacheScopes
+} from '../../cache/cacheKeys.js';
 import {
   normalizeOptionalText,
   normalizeRequiredText,
@@ -96,7 +105,8 @@ export class SyncLeetCodeCatalogUseCase {
     private readonly repo: LeetCodeRepository,
     private readonly catalogPort: LeetCodeCatalogPort,
     private readonly staleThresholdMs = DEFAULT_CATALOG_STALE_MS,
-    private readonly batchSize = SYNC_BATCH_SIZE
+    private readonly batchSize = SYNC_BATCH_SIZE,
+    private readonly cache?: CachePort
   ) {}
 
   async execute(force = false): Promise<LeetCodeCatalogSyncResultDto> {
@@ -133,6 +143,7 @@ export class SyncLeetCodeCatalogUseCase {
 
     if (!hasChanges) {
       await this.repo.touchCatalogChecked(probe.totalNum, probe.latestFrontendId);
+      await invalidateCacheScopes(this.cache, [cacheScopes.leetcodeDashboards]);
       const checkedStatus = await this.repo.getCatalogSyncStatus(this.staleThresholdMs);
       return {
         synced: false,
@@ -163,6 +174,10 @@ export class SyncLeetCodeCatalogUseCase {
     }
 
     await this.repo.finalizeCatalogSync(effectiveTotal, latestFrontendId);
+    await invalidateCacheScopes(this.cache, [
+      cacheScopes.leetcodeTags,
+      cacheScopes.leetcodeDashboards
+    ]);
     const updatedStatus = await this.repo.getCatalogSyncStatus(this.staleThresholdMs);
 
     return {
@@ -175,10 +190,21 @@ export class SyncLeetCodeCatalogUseCase {
 }
 
 export class ListLeetCodeTagsUseCase {
-  constructor(private readonly repo: LeetCodeRepository) {}
+  constructor(
+    private readonly repo: LeetCodeRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(): Promise<LeetCodeTagOptionDto[]> {
-    return this.repo.listCatalogTags();
+    return getOrSetCache(
+      this.cache,
+      cacheKeys.leetcodeTags(),
+      {
+        ttlSeconds: CACHE_TTLS.leetcodeTags,
+        scopes: [cacheScopes.leetcodeTags]
+      },
+      () => this.repo.listCatalogTags()
+    );
   }
 }
 
@@ -254,11 +280,21 @@ export class SearchLeetCodeCatalogUseCase {
 export class GetLeetCodeDashboardUseCase {
   constructor(
     private readonly repo: LeetCodeRepository,
-    private readonly staleThresholdMs = DEFAULT_CATALOG_STALE_MS
+    private readonly staleThresholdMs = DEFAULT_CATALOG_STALE_MS,
+    private readonly cache?: CachePort
   ) {}
 
   async execute(userId: string): Promise<LeetCodeDashboardDto> {
-    return this.repo.getDashboard(userId, this.staleThresholdMs);
+    const key = cacheKeys.leetcodeDashboard(userId, getLocalIsoDateKey());
+    return getOrSetCache(
+      this.cache,
+      key,
+      {
+        ttlSeconds: CACHE_TTLS.workspace,
+        scopes: [cacheScopes.leetcode(userId), cacheScopes.leetcodeDashboards]
+      },
+      () => this.repo.getDashboard(userId, this.staleThresholdMs)
+    );
   }
 }
 
@@ -330,7 +366,10 @@ export class ListLeetCodeBoardUseCase {
 }
 
 export class SaveLeetCodeQuestionUseCase {
-  constructor(private readonly repo: LeetCodeRepository) {}
+  constructor(
+    private readonly repo: LeetCodeRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(userId: string, input: SaveLeetCodeQuestionInput): Promise<LeetCodeQuestionDto> {
     const titleSlug = normalizeTitleSlug(input.titleSlug);
@@ -407,12 +446,17 @@ export class SaveLeetCodeQuestionUseCase {
       params.notes = normalizeOptionalText(input.notes);
     }
 
-    return this.repo.upsertBoardQuestion(userId, params);
+    const saved = await this.repo.upsertBoardQuestion(userId, params);
+    await invalidateCacheScopes(this.cache, [cacheScopes.leetcode(userId)]);
+    return saved;
   }
 }
 
 export class UpdateLeetCodeQuestionUseCase {
-  constructor(private readonly repo: LeetCodeRepository) {}
+  constructor(
+    private readonly repo: LeetCodeRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -450,18 +494,23 @@ export class UpdateLeetCodeQuestionUseCase {
     if (!updated) {
       throw new DomainError('NOT_FOUND', 'LeetCode question not found.');
     }
+    await invalidateCacheScopes(this.cache, [cacheScopes.leetcode(userId)]);
     return updated;
   }
 }
 
 export class DeleteLeetCodeQuestionUseCase {
-  constructor(private readonly repo: LeetCodeRepository) {}
+  constructor(
+    private readonly repo: LeetCodeRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(userId: string, questionId: string): Promise<void> {
     const removed = await this.repo.deleteBoardQuestion(userId, questionId);
     if (!removed) {
       throw new DomainError('NOT_FOUND', 'LeetCode question not found.');
     }
+    await invalidateCacheScopes(this.cache, [cacheScopes.leetcode(userId)]);
   }
 }
 
@@ -540,7 +589,10 @@ function validateImportItem(rawItem: unknown, index: number): ImportSolvedBatchI
 }
 
 export class ImportSolvedLeetCodeQuestionsUseCase {
-  constructor(private readonly repo: LeetCodeRepository) {}
+  constructor(
+    private readonly repo: LeetCodeRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -573,6 +625,8 @@ export class ImportSolvedLeetCodeQuestionsUseCase {
       }
     }
 
-    return this.repo.importSolvedQuestions(userId, Array.from(deduped.values()));
+    const imported = await this.repo.importSolvedQuestions(userId, Array.from(deduped.values()));
+    await invalidateCacheScopes(this.cache, [cacheScopes.leetcode(userId)]);
+    return imported;
   }
 }

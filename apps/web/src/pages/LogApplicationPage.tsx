@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { createJobApplication } from '../api/jobsApi.js';
+import { createJobApplication, fetchCautiousMatches } from '../api/jobsApi.js';
 import {
   createResumeRecord,
   createResumeUploadSession,
   inferResumeMimeType,
   uploadFileDirectlyToDrive
 } from '../api/resumesApi.js';
+import { CautionMatchesBanner } from '../components/common/CautionMatchesBanner.js';
 import { HrMultiSelect } from '../components/common/HrMultiSelect.js';
 import { LocationPicker } from '../components/common/LocationPicker.js';
 import {
@@ -14,6 +15,7 @@ import {
   MAX_RESUME_FILE_SIZE_BYTES,
   WORK_MODES,
   type ApplicationStatus,
+  type CautiousApplicationMatchDto,
   type CompanyDto,
   type CreateHrContactInput,
   type CreateJobApplicationInput,
@@ -93,6 +95,8 @@ export function LogApplicationPage({
 
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [cautiousMatches, setCautiousMatches] = useState<CautiousApplicationMatchDto[]>([]);
+  const [cautionLookupError, setCautionLookupError] = useState<string | null>(null);
 
   useEffect(() => {
     const form = formRef.current;
@@ -134,6 +138,66 @@ export function LogApplicationPage({
       );
     }
   }, [companyMode, selectedCompany]);
+
+  const selectedHrIdsKey = useMemo(
+    () => Array.from(selectedHrIds).sort().join(','),
+    [selectedHrIds]
+  );
+
+  useEffect(() => {
+    const trimmedCompanyName = newCompanyName.trim();
+    const companyIdParam = companyMode === 'existing' && existingCompanyId ? existingCompanyId : undefined;
+    const companyNameParam =
+      companyMode === 'new' && trimmedCompanyName.length >= 2 ? trimmedCompanyName : undefined;
+    const hrIdsParam = selectedHrIdsKey ? selectedHrIdsKey.split(',') : undefined;
+
+    if (!companyIdParam && !companyNameParam && !hrIdsParam) {
+      setCautiousMatches([]);
+      setCautionLookupError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const delayMs = companyNameParam ? 180 : 0;
+    const timer = window.setTimeout(async () => {
+      try {
+        const matches = await fetchCautiousMatches(
+          {
+            ...(companyIdParam ? { companyId: companyIdParam } : {}),
+            ...(companyNameParam ? { companyName: companyNameParam } : {}),
+            ...(hrIdsParam ? { hrIds: hrIdsParam } : {})
+          },
+          controller.signal
+        );
+        setCautiousMatches(matches);
+        setCautionLookupError(null);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setCautiousMatches([]);
+          setCautionLookupError(
+            error instanceof Error
+              ? `Could not check caution history: ${error.message}`
+              : 'Could not check caution history for this company or HR.'
+          );
+        }
+      }
+    }, delayMs);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [companyMode, existingCompanyId, newCompanyName, selectedHrIdsKey]);
+
+  const companyCautionMatches = useMemo(
+    () => cautiousMatches.filter((match) => match.matchedCompany),
+    [cautiousMatches]
+  );
+
+  const hrOnlyCautionMatches = useMemo(
+    () => cautiousMatches.filter((match) => !match.matchedCompany && match.matchedHrIds.length > 0),
+    [cautiousMatches]
+  );
 
   const handleStageInlineHr = () => {
     const cleanName = inlineHrName.trim();
@@ -530,6 +594,9 @@ export function LogApplicationPage({
                   {companies.map((company) => (
                     <option key={company.id} value={company.id}>
                       {company.name}
+                      {company.cautiousApplicationCount > 0
+                        ? ` (Cautious — ${company.cautiousApplicationCount} flagged)`
+                        : ''}
                     </option>
                   ))}
                 </select>
@@ -639,6 +706,23 @@ export function LogApplicationPage({
               </div>
             </div>
           )}
+
+          {cautionLookupError ? (
+            <div className="alert-error" role="alert">
+              {cautionLookupError}
+            </div>
+          ) : null}
+
+          <CautionMatchesBanner
+            heading={
+              companyCautionMatches.length === 1
+                ? 'Caution: You previously flagged an application at this company'
+                : `Caution: You previously flagged ${companyCautionMatches.length} applications at this company`
+            }
+            description="Review why you marked this company cautious before applying again. Links open in a new tab so your draft stays intact."
+            matches={companyCautionMatches}
+            openInNewTab
+          />
         </fieldset>
 
         <fieldset className="stripe-fieldset">
@@ -769,6 +853,23 @@ export function LogApplicationPage({
               </div>
             </div>
           ) : null}
+
+          {cautionLookupError ? (
+            <div className="alert-error" role="alert">
+              {cautionLookupError}
+            </div>
+          ) : null}
+
+          <CautionMatchesBanner
+            heading={
+              hrOnlyCautionMatches.length === 1
+                ? 'Caution: A selected HR contact is linked to a flagged application'
+                : `Caution: Selected HR contacts are linked to ${hrOnlyCautionMatches.length} flagged applications`
+            }
+            description="Review these earlier experiences before proceeding. Links open in a new tab so your draft stays intact."
+            matches={hrOnlyCautionMatches}
+            openInNewTab
+          />
         </fieldset>
 
         <fieldset className="stripe-fieldset">
@@ -925,6 +1026,31 @@ export function LogApplicationPage({
             </div>
           ) : null}
         </fieldset>
+
+        {cautiousMatches.length > 0 ? (
+          <div className="caution-reminder-bar" role="status" aria-live="polite">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            <span>
+              Heads up: {cautiousMatches.length} previous cautious{' '}
+              {cautiousMatches.length === 1 ? 'application matches' : 'applications match'} this
+              company or selected HR contact. You can still save if you choose to proceed.
+            </span>
+          </div>
+        ) : null}
 
         <div className="form-footer">
           <a

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fetchHrContactsPage } from '../api/hrsApi.js';
+import { CautionBadge } from '../components/common/CautionBadge.js';
 import { DataTable, type DataTableColumn } from '../components/common/DataTable.js';
 import {
   PaginationBar,
@@ -8,6 +9,7 @@ import {
 } from '../components/common/PaginationBar.js';
 import { HrModal } from '../components/modals/HrModal.js';
 import type { CompanyDto, HrContactDto } from '../types/index.js';
+import { getHrCompanies } from '../utils/hrCompanies.js';
 
 interface HrContactsPageProps {
   companies: CompanyDto[];
@@ -228,29 +230,45 @@ export function HrContactsPage({
               </tr>
             ) : (
               items.map((hr) => (
-                <tr key={hr.id}>
+                <tr key={hr.id} className={hr.cautiousApplicationCount > 0 ? 'is-cautious' : undefined}>
                   <th scope="row" className="company-cell">
-                    <button
-                      type="button"
-                      className="role-link-btn"
-                      onClick={() => onNavigate(`/hrs/${hr.id}`)}
-                    >
-                      {hr.fullName}
-                    </button>
-                  </th>
-                  <td>{hr.roleTitle || '—'}</td>
-                  <td>
-                    {hr.companyId && hr.companyName ? (
+                    <div className="caution-inline-row">
                       <button
                         type="button"
                         className="role-link-btn"
-                        onClick={() => onNavigate(`/companies/${hr.companyId}`)}
+                        onClick={() => onNavigate(`/hrs/${hr.id}`)}
                       >
-                        {hr.companyName}
+                        {hr.fullName}
                       </button>
-                    ) : (
-                      hr.companyName || 'Unassigned'
-                    )}
+                      {hr.cautiousApplicationCount > 0 ? (
+                        <CautionBadge count={hr.cautiousApplicationCount} />
+                      ) : null}
+                    </div>
+                  </th>
+                  <td>{hr.roleTitle || '—'}</td>
+                  <td>
+                    {(() => {
+                      const hrCompanies = getHrCompanies(hr);
+                      if (hrCompanies.length === 0) {
+                        return 'Unassigned';
+                      }
+                      return (
+                        <div className="tag-list">
+                          {hrCompanies.map((company) => (
+                            <button
+                              key={company.id}
+                              type="button"
+                              className={`stripe-tag company-tag-btn${
+                                company.cautiousApplicationCount > 0 ? ' caution-company-tag' : ''
+                              }`}
+                              onClick={() => onNavigate(`/companies/${company.id}`)}
+                            >
+                              {company.name}
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td>{hr.email || '—'}</td>
                   <td className="tabular-cell">{hr.phone || '—'}</td>

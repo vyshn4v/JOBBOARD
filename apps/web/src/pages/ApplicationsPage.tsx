@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { fetchJobApplicationsPage } from '../api/jobsApi.js';
+import { CautionBadge } from '../components/common/CautionBadge.js';
 import { DataTable, type DataTableColumn } from '../components/common/DataTable.js';
 import {
   PaginationBar,
@@ -38,6 +39,7 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [companyFilter, setCompanyFilter] = useState('ALL');
+  const [cautionFilter, setCautionFilter] = useState<'ALL' | 'CAUTIOUS' | 'CLEAR'>('ALL');
   const [sortBy, setSortBy] = useState<'recent' | 'company' | 'status'>('recent');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
@@ -59,6 +61,11 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
             companyId: companyFilter,
             query: searchQuery,
             sort: sortBy,
+            ...(cautionFilter === 'CAUTIOUS'
+              ? { cautious: true }
+              : cautionFilter === 'CLEAR'
+                ? { cautious: false }
+                : {}),
             page,
             limit
           },
@@ -87,12 +94,13 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [searchQuery, statusFilter, companyFilter, sortBy, page, limit]);
+  }, [searchQuery, statusFilter, companyFilter, cautionFilter, sortBy, page, limit]);
 
   const handleResetFilters = () => {
     setSearchQuery('');
     setStatusFilter('ALL');
     setCompanyFilter('ALL');
+    setCautionFilter('ALL');
     setSortBy('recent');
     setPage(1);
   };
@@ -205,6 +213,24 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
                     ))}
                   </select>
 
+                  <label className="sr-only-label" htmlFor="jobs-caution-filter">
+                    Caution flag
+                  </label>
+                  <select
+                    id="jobs-caution-filter"
+                    name="cautious"
+                    className="stripe-select"
+                    value={cautionFilter}
+                    onChange={(e) => {
+                      setCautionFilter(e.target.value as 'ALL' | 'CAUTIOUS' | 'CLEAR');
+                      setPage(1);
+                    }}
+                  >
+                    <option value="ALL">Caution: All</option>
+                    <option value="CAUTIOUS">Caution: Flagged only</option>
+                    <option value="CLEAR">Caution: Not flagged</option>
+                  </select>
+
                   <label className="sr-only-label" htmlFor="jobs-sort-select">
                     Sort by
                   </label>
@@ -280,7 +306,7 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
               </tr>
             ) : (
               jobs.map((job) => (
-                <tr key={job.id}>
+                <tr key={job.id} className={job.cautionedAt ? 'is-cautious' : undefined}>
                   <th scope="row">
                     <button
                       type="button"
@@ -290,6 +316,14 @@ export function ApplicationsPage({ companies, onNavigate }: ApplicationsPageProp
                       {job.jobTitle}
                     </button>
                     <span className="role-sub">{job.workMode || 'Unspecified'}</span>
+                    {job.cautionedAt ? (
+                      <div className="caution-row-meta">
+                        <CautionBadge />
+                        {job.cautionReason ? (
+                          <span className="caution-row-reason">{job.cautionReason}</span>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </th>
                   <td className="company-cell">{job.companyName}</td>
                   <td>

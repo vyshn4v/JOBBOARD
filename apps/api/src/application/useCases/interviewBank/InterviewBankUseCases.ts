@@ -27,10 +27,18 @@ import type {
   InterviewQuestionRepository,
   UpdateInterviewQuestionParams
 } from '../../../domain/repositories/InterviewQuestionRepository.js';
+import type { CachePort } from '../../../domain/services/CachePort.js';
 import type {
   InterviewAiPort,
   InterviewAiStreamCallbacks
 } from '../../../domain/services/InterviewAiPort.js';
+import {
+  CACHE_TTLS,
+  cacheKeys,
+  cacheScopes,
+  getOrSetCache,
+  invalidateCacheScopes
+} from '../../cache/cacheKeys.js';
 import {
   normalizeOptionalText,
   normalizeRequiredText
@@ -141,7 +149,10 @@ function validateManualSolution(rawSolution: unknown): string | null {
 }
 
 export class ListInterviewQuestionsUseCase {
-  constructor(private readonly repo: InterviewQuestionRepository) {}
+  constructor(
+    private readonly repo: InterviewQuestionRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -198,15 +209,41 @@ export class ListInterviewQuestionsUseCase {
       filters.sort = sort as InterviewBankSort;
     }
 
-    return this.repo.listByUser(userId, filters);
+    return getOrSetCache(
+      this.cache,
+      cacheKeys.interviewList(userId, {
+        query: filters.query?.toLowerCase(),
+        tags: filters.tags ? [...filters.tags].sort().join(',') : undefined,
+        tagMode: filters.tagMode,
+        solution: filters.solution,
+        difficulty: filters.difficulty,
+        sort: filters.sort
+      }),
+      {
+        ttlSeconds: CACHE_TTLS.workspace,
+        scopes: [cacheScopes.interview(userId)]
+      },
+      () => this.repo.listByUser(userId, filters)
+    );
   }
 }
 
 export class ListInterviewTagsUseCase {
-  constructor(private readonly repo: InterviewQuestionRepository) {}
+  constructor(
+    private readonly repo: InterviewQuestionRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(userId: string): Promise<InterviewTagOptionDto[]> {
-    return this.repo.listTagsByUser(userId);
+    return getOrSetCache(
+      this.cache,
+      cacheKeys.interviewTags(userId),
+      {
+        ttlSeconds: CACHE_TTLS.workspace,
+        scopes: [cacheScopes.interview(userId)]
+      },
+      () => this.repo.listTagsByUser(userId)
+    );
   }
 }
 
@@ -223,7 +260,10 @@ export class GetInterviewQuestionUseCase {
 }
 
 export class CreateInterviewQuestionUseCase {
-  constructor(private readonly repo: InterviewQuestionRepository) {}
+  constructor(
+    private readonly repo: InterviewQuestionRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -234,17 +274,22 @@ export class CreateInterviewQuestionUseCase {
     const difficulty = validateDifficulty(input.difficulty);
     const tags = validateTags(input.tags ?? []);
 
-    return this.repo.create(userId, {
+    const created = await this.repo.create(userId, {
       title,
       promptDetails,
       difficulty,
       tags
     });
+    await invalidateCacheScopes(this.cache, [cacheScopes.interview(userId)]);
+    return created;
   }
 }
 
 export class UpdateInterviewQuestionUseCase {
-  constructor(private readonly repo: InterviewQuestionRepository) {}
+  constructor(
+    private readonly repo: InterviewQuestionRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -273,18 +318,23 @@ export class UpdateInterviewQuestionUseCase {
     if (!updated) {
       throw new DomainError('NOT_FOUND', 'Interview question not found.');
     }
+    await invalidateCacheScopes(this.cache, [cacheScopes.interview(userId)]);
     return updated;
   }
 }
 
 export class DeleteInterviewQuestionUseCase {
-  constructor(private readonly repo: InterviewQuestionRepository) {}
+  constructor(
+    private readonly repo: InterviewQuestionRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(userId: string, questionId: string): Promise<void> {
     const removed = await this.repo.delete(userId, questionId);
     if (!removed) {
       throw new DomainError('NOT_FOUND', 'Interview question not found.');
     }
+    await invalidateCacheScopes(this.cache, [cacheScopes.interview(userId)]);
   }
 }
 
@@ -299,7 +349,8 @@ export class GetInterviewAiStatusUseCase {
 export class GenerateInterviewSolutionUseCase {
   constructor(
     private readonly repo: InterviewQuestionRepository,
-    private readonly aiPort: InterviewAiPort
+    private readonly aiPort: InterviewAiPort,
+    private readonly cache?: CachePort
   ) {}
 
   async execute(
@@ -368,6 +419,7 @@ export class GenerateInterviewSolutionUseCase {
     if (!saved) {
       throw new DomainError('NOT_FOUND', 'Interview question not found.');
     }
+    await invalidateCacheScopes(this.cache, [cacheScopes.interview(userId)]);
 
     return {
       cached: false,

@@ -1,6 +1,8 @@
 import type {
   CreateHrContactInput,
+  HrCompanyLinkDto,
   HrContactDto,
+  HrLinkedApplicationDto,
   PaginatedResponseDto,
   PaginationParams,
   UpdateHrContactInput
@@ -28,36 +30,118 @@ interface HrContactRow {
   role_title: string | null;
   notes: string | null;
   application_count: number;
+  cautious_application_count: number;
+  linked_companies: HrCompanyLinkDto[];
+  linked_applications?: Array<
+    Omit<HrLinkedApplicationDto, 'cautionedAt' | 'archivedAt'> & {
+      cautionedAt: Date | string | null;
+      archivedAt: Date | string | null;
+    }
+  >;
   archived_at: Date | null;
   created_at: Date;
   updated_at: Date;
 }
 
-const HR_SELECT_SQL = `
-  SELECT
-    h.id,
-    h.company_id,
-    c.name AS company_name,
-    h.full_name,
-    h.email,
-    h.phone,
-    h.linkedin_url,
-    h.role_title,
-    h.notes,
+const HR_SELECT_COLUMNS = `
+  h.id,
+  h.company_id,
+  c.name AS company_name,
+  h.full_name,
+  h.email,
+  h.phone,
+  h.linkedin_url,
+  h.role_title,
+  h.notes,
+  (
+    SELECT COUNT(*)::int
+    FROM job_application_hrs jah
+    WHERE jah.hr_contact_id = h.id
+  ) AS application_count,
+  (
+    SELECT COUNT(*)::int
+    FROM job_application_hrs jah
+    INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id
+    WHERE jah.hr_contact_id = h.id AND j.cautioned_at IS NOT NULL
+  ) AS cautious_application_count,
+  COALESCE(
     (
-      SELECT COUNT(*)::int
-      FROM job_application_hrs jah
-      WHERE jah.hr_contact_id = h.id
-    ) AS application_count,
-    h.archived_at,
-    h.created_at,
-    h.updated_at
+      SELECT json_agg(
+        json_build_object(
+          'id', lc.id,
+          'name', lc.name,
+          'applicationCount', lc.application_count,
+          'cautiousApplicationCount', lc.cautious_application_count
+        )
+        ORDER BY lc.name ASC
+      )
+      FROM (
+        SELECT
+          jc.id,
+          jc.name,
+          COUNT(*)::int AS application_count,
+          COUNT(*) FILTER (WHERE j.cautioned_at IS NOT NULL)::int AS cautious_application_count
+        FROM job_application_hrs jah
+        INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id
+        INNER JOIN companies jc ON jc.id = j.company_id
+        WHERE jah.hr_contact_id = h.id
+        GROUP BY jc.id, jc.name
+      ) lc
+    ),
+    '[]'::json
+  ) AS linked_companies,
+  h.archived_at,
+  h.created_at,
+  h.updated_at
+`;
+
+const HR_SELECT_SQL = `
+  SELECT ${HR_SELECT_COLUMNS}
+  FROM hr_contacts h
+  LEFT JOIN companies c ON c.id = h.company_id AND c.user_id = h.user_id
+`;
+
+const HR_DETAIL_SELECT_SQL = `
+  SELECT
+    ${HR_SELECT_COLUMNS},
+    COALESCE(
+      (
+        SELECT json_agg(
+          json_build_object(
+            'id', j.id,
+            'jobTitle', j.job_title,
+            'companyId', j.company_id,
+            'companyName', jc.name,
+            'status', j.status,
+            'appliedAt', TO_CHAR(j.applied_at, 'YYYY-MM-DD'),
+            'cautionedAt', j.cautioned_at,
+            'cautionReason', j.caution_reason,
+            'archivedAt', j.archived_at
+          )
+          ORDER BY (j.cautioned_at IS NOT NULL) DESC, j.applied_at DESC, j.created_at DESC, j.id DESC
+        )
+        FROM job_application_hrs jah
+        INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id
+        INNER JOIN companies jc ON jc.id = j.company_id
+        WHERE jah.hr_contact_id = h.id
+      ),
+      '[]'::json
+    ) AS linked_applications
   FROM hr_contacts h
   LEFT JOIN companies c ON c.id = h.company_id AND c.user_id = h.user_id
 `;
 
 function mapHrRow(row: HrContactRow): HrContactDto {
-  return {
+  const linkedCompanies: HrCompanyLinkDto[] = Array.isArray(row.linked_companies)
+    ? row.linked_companies.map((company) => ({
+        id: company.id,
+        name: company.name,
+        applicationCount: Number(company.applicationCount ?? 0),
+        cautiousApplicationCount: Number(company.cautiousApplicationCount ?? 0)
+      }))
+    : [];
+
+  const dto: HrContactDto = {
     id: row.id,
     companyId: row.company_id,
     companyName: row.company_name,
@@ -68,10 +152,28 @@ function mapHrRow(row: HrContactRow): HrContactDto {
     roleTitle: row.role_title,
     notes: row.notes,
     applicationCount: Number(row.application_count ?? 0),
+    cautiousApplicationCount: Number(row.cautious_application_count ?? 0),
+    linkedCompanies,
     archivedAt: row.archived_at ? toIsoString(row.archived_at) : null,
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at)
   };
+
+  if (Array.isArray(row.linked_applications)) {
+    dto.linkedApplications = row.linked_applications.map((app) => ({
+      id: app.id,
+      jobTitle: app.jobTitle,
+      companyId: app.companyId,
+      companyName: app.companyName,
+      status: app.status,
+      appliedAt: app.appliedAt,
+      cautionedAt: app.cautionedAt ? toIsoString(app.cautionedAt) : null,
+      cautionReason: app.cautionReason ?? null,
+      archivedAt: app.archivedAt ? toIsoString(app.archivedAt) : null
+    }));
+  }
+
+  return dto;
 }
 
 async function queryHrById(
@@ -83,7 +185,7 @@ async function queryHrById(
     return null;
   }
   const result = await db.query<HrContactRow>(
-    `${HR_SELECT_SQL}
+    `${HR_DETAIL_SELECT_SQL}
      WHERE h.user_id = $1 AND h.id = $2
      LIMIT 1`,
     [userId, hrId]
@@ -125,14 +227,41 @@ function buildHrWhere(
 
   if (filters?.companyId !== undefined) {
     params.push(filters.companyId);
-    whereParts.push(`h.company_id = $${params.length}`);
+    const idx = params.length;
+    whereParts.push(
+      `(
+        h.company_id = $${idx}
+        OR EXISTS (
+          SELECT 1
+          FROM job_application_hrs jah_c
+          INNER JOIN job_applications j_c ON j_c.id = jah_c.job_application_id
+          WHERE jah_c.hr_contact_id = h.id
+            AND j_c.user_id = h.user_id
+            AND j_c.company_id = $${idx}
+        )
+      )`
+    );
   }
 
   if (filters?.query && filters.query.trim().length > 0) {
     params.push(`%${filters.query.trim()}%`);
     const idx = params.length;
     whereParts.push(
-      `(h.full_name ILIKE $${idx} OR COALESCE(h.email, '') ILIKE $${idx} OR COALESCE(h.role_title, '') ILIKE $${idx} OR COALESCE(c.name, '') ILIKE $${idx})`
+      `(
+        h.full_name ILIKE $${idx}
+        OR COALESCE(h.email, '') ILIKE $${idx}
+        OR COALESCE(h.role_title, '') ILIKE $${idx}
+        OR COALESCE(c.name, '') ILIKE $${idx}
+        OR EXISTS (
+          SELECT 1
+          FROM job_application_hrs jah_q
+          INNER JOIN job_applications j_q ON j_q.id = jah_q.job_application_id
+          INNER JOIN companies c_q ON c_q.id = j_q.company_id
+          WHERE jah_q.hr_contact_id = h.id
+            AND j_q.user_id = h.user_id
+            AND c_q.name ILIKE $${idx}
+        )
+      )`
     );
   }
 

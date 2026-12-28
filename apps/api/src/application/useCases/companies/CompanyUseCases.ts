@@ -7,6 +7,14 @@ import {
 } from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
 import type { CompanyRepository } from '../../../domain/repositories/CompanyRepository.js';
+import type { CachePort } from '../../../domain/services/CachePort.js';
+import {
+  CACHE_TTLS,
+  cacheKeys,
+  cacheScopes,
+  getOrSetCache,
+  invalidateCacheScopes
+} from '../../cache/cacheKeys.js';
 import {
   normalizeOptionalText,
   normalizeOptionalUrl,
@@ -40,7 +48,10 @@ export function normalizeCreateCompanyInput(input: CreateCompanyInput): CreateCo
 }
 
 export class ListCompaniesUseCase {
-  constructor(private readonly companies: CompanyRepository) {}
+  constructor(
+    private readonly companies: CompanyRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -64,35 +75,75 @@ export class ListCompaniesUseCase {
       filters.query = normalizedQuery;
     }
     const pagination = parseOptionalPagination(rawFilters?.page, rawFilters?.limit);
+    const cacheKey = cacheKeys.companiesList(userId, {
+      archived: filters.archived ?? false,
+      query: filters.query?.toLowerCase(),
+      page: pagination?.page,
+      limit: pagination?.limit
+    });
+    const cacheOptions = {
+      ttlSeconds: CACHE_TTLS.workspace,
+      scopes: [cacheScopes.companies(userId)]
+    };
     if (pagination) {
-      return this.companies.listPageByUser(userId, filters, pagination);
+      return getOrSetCache(this.cache, cacheKey, cacheOptions, () =>
+        this.companies.listPageByUser(userId, filters, pagination)
+      );
     }
-    return this.companies.listByUser(userId, filters);
+    return getOrSetCache(this.cache, cacheKey, cacheOptions, () =>
+      this.companies.listByUser(userId, filters)
+    );
   }
 }
 
 export class GetCompanyUseCase {
-  constructor(private readonly companies: CompanyRepository) {}
+  constructor(
+    private readonly companies: CompanyRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(userId: string, companyId: string): Promise<CompanyDto> {
-    const company = await this.companies.findById(userId, companyId);
-    if (!company) {
-      throw new DomainError('NOT_FOUND', 'Company not found.');
-    }
+    const company = await getOrSetCache(
+      this.cache,
+      cacheKeys.companyDetail(userId, companyId),
+      {
+        ttlSeconds: CACHE_TTLS.workspace,
+        scopes: [cacheScopes.companies(userId)]
+      },
+      async () => {
+        const found = await this.companies.findById(userId, companyId);
+        if (!found) {
+          throw new DomainError('NOT_FOUND', 'Company not found.');
+        }
+        return found;
+      }
+    );
     return company;
   }
 }
 
 export class CreateCompanyUseCase {
-  constructor(private readonly companies: CompanyRepository) {}
+  constructor(
+    private readonly companies: CompanyRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(userId: string, input: CreateCompanyInput): Promise<CompanyDto> {
-    return this.companies.create(userId, normalizeCreateCompanyInput(input));
+    const created = await this.companies.create(userId, normalizeCreateCompanyInput(input));
+    await invalidateCacheScopes(this.cache, [
+      cacheScopes.companies(userId),
+      cacheScopes.jobs(userId),
+      cacheScopes.hrs(userId)
+    ]);
+    return created;
   }
 }
 
 export class UpdateCompanyUseCase {
-  constructor(private readonly companies: CompanyRepository) {}
+  constructor(
+    private readonly companies: CompanyRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -118,12 +169,20 @@ export class UpdateCompanyUseCase {
     if (!updated) {
       throw new DomainError('NOT_FOUND', 'Company not found.');
     }
+    await invalidateCacheScopes(this.cache, [
+      cacheScopes.companies(userId),
+      cacheScopes.jobs(userId),
+      cacheScopes.hrs(userId)
+    ]);
     return updated;
   }
 }
 
 export class SetCompanyArchiveUseCase {
-  constructor(private readonly companies: CompanyRepository) {}
+  constructor(
+    private readonly companies: CompanyRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -137,6 +196,11 @@ export class SetCompanyArchiveUseCase {
     if (!updated) {
       throw new DomainError('NOT_FOUND', 'Company not found.');
     }
+    await invalidateCacheScopes(this.cache, [
+      cacheScopes.companies(userId),
+      cacheScopes.jobs(userId),
+      cacheScopes.hrs(userId)
+    ]);
     return updated;
   }
 }

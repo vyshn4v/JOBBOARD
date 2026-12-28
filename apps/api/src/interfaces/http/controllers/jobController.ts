@@ -3,14 +3,17 @@ import type {
   CreateJobApplicationInput,
   UpdateJobApplicationInput,
   UpdateJobArchiveInput,
+  UpdateJobCautionInput,
   UpdateJobStatusInput
 } from '@jobboard/shared';
 import type {
   AddJobApplicationNoteUseCase,
   CreateJobApplicationUseCase,
+  FindCautiousMatchesUseCase,
   GetJobApplicationDetailUseCase,
   ListJobApplicationsUseCase,
   SetJobArchiveUseCase,
+  SetJobCautionUseCase,
   UpdateJobApplicationUseCase,
   UpdateJobStatusUseCase
 } from '../../../application/useCases/jobs/JobApplicationUseCases.js';
@@ -21,20 +24,24 @@ import type { RouteHandler } from '../router.js';
 export interface JobControllerDependencies {
   listJobs: ListJobApplicationsUseCase;
   getJobDetail: GetJobApplicationDetailUseCase;
+  findCautiousMatches: FindCautiousMatchesUseCase;
   createJob: CreateJobApplicationUseCase;
   updateJob: UpdateJobApplicationUseCase;
   updateJobStatus: UpdateJobStatusUseCase;
   addJobNote: AddJobApplicationNoteUseCase;
+  setJobCaution: SetJobCautionUseCase;
   setJobArchive: SetJobArchiveUseCase;
 }
 
 export interface JobController {
   list: RouteHandler;
+  getCautions: RouteHandler;
   getById: RouteHandler;
   create: RouteHandler;
   update: RouteHandler;
   updateStatus: RouteHandler;
   addNote: RouteHandler;
+  setCaution: RouteHandler;
   setArchived: RouteHandler;
 }
 
@@ -48,10 +55,21 @@ export function createJobController(deps: JobControllerDependencies): JobControl
         query: ctx.url.searchParams.get('q') ?? undefined,
         sort: ctx.url.searchParams.get('sort') ?? undefined,
         archived: ctx.url.searchParams.get('archived') ?? undefined,
+        cautious: ctx.url.searchParams.get('cautious') ?? undefined,
         page: ctx.url.searchParams.get('page') ?? undefined,
         limit: ctx.url.searchParams.get('limit') ?? undefined
       });
       sendJson(ctx.res, 200, items);
+    },
+
+    async getCautions(ctx) {
+      const auth = requireAuthContext(ctx);
+      const matches = await deps.findCautiousMatches.execute(auth.userId, {
+        companyId: ctx.url.searchParams.get('companyId') ?? undefined,
+        companyName: ctx.url.searchParams.get('companyName') ?? undefined,
+        hrIds: ctx.url.searchParams.get('hrIds') ?? undefined
+      });
+      sendJson(ctx.res, 200, matches);
     },
 
     async getById(ctx) {
@@ -90,6 +108,19 @@ export function createJobController(deps: JobControllerDependencies): JobControl
       const body = await readJsonBody<AddJobApplicationNoteInput>(ctx.req);
       const updated = await deps.addJobNote.execute(auth.userId, jobId, body.content);
       sendJson(ctx.res, 201, updated);
+    },
+
+    async setCaution(ctx) {
+      const auth = requireAuthContext(ctx);
+      const jobId = requireRouteParam(ctx, 'id');
+      const body = await readJsonBody<UpdateJobCautionInput>(ctx.req);
+      const updated = await deps.setJobCaution.execute(
+        auth.userId,
+        jobId,
+        body.cautious,
+        body.reason
+      );
+      sendJson(ctx.res, 200, updated);
     },
 
     async setArchived(ctx) {

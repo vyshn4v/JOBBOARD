@@ -6,6 +6,8 @@ export interface AppEnv {
   nodeEnv: string;
   appOrigin: string;
   databaseUrl: string;
+  redisUrl?: string | undefined;
+  redisKeyPrefix?: string | undefined;
   allowedGoogleEmail: string;
   googleClientId: string;
   googleClientSecret: string;
@@ -88,6 +90,8 @@ export function loadEnv(): AppEnv {
     nodeEnv: process.env.NODE_ENV?.trim() || 'development',
     appOrigin,
     databaseUrl: process.env.DATABASE_URL?.trim() || '',
+    redisUrl: process.env.REDIS_URL?.trim() || '',
+    redisKeyPrefix: process.env.REDIS_KEY_PREFIX?.trim() || 'JOBBOARD',
     allowedGoogleEmail,
     googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || '',
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() || '',

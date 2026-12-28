@@ -36,6 +36,7 @@ interface CompanyDtoRow {
   websites: WebsiteRowLike[];
   hr_count: number;
   application_count: number;
+  cautious_application_count: number;
 }
 
 const COMPANY_SELECT_SQL = `
@@ -67,15 +68,32 @@ const COMPANY_SELECT_SQL = `
       '[]'::json
     ) AS websites,
     (
-      SELECT COUNT(*)::int
+      SELECT COUNT(DISTINCT h.id)::int
       FROM hr_contacts h
-      WHERE h.company_id = c.id AND h.user_id = c.user_id AND h.archived_at IS NULL
+      WHERE h.user_id = c.user_id
+        AND h.archived_at IS NULL
+        AND (
+          h.company_id = c.id
+          OR EXISTS (
+            SELECT 1
+            FROM job_application_hrs jah
+            INNER JOIN job_applications j ON j.id = jah.job_application_id
+            WHERE jah.hr_contact_id = h.id
+              AND j.user_id = c.user_id
+              AND j.company_id = c.id
+          )
+        )
     ) AS hr_count,
     (
       SELECT COUNT(*)::int
       FROM job_applications j
       WHERE j.company_id = c.id AND j.user_id = c.user_id
-    ) AS application_count
+    ) AS application_count,
+    (
+      SELECT COUNT(*)::int
+      FROM job_applications j
+      WHERE j.company_id = c.id AND j.user_id = c.user_id AND j.cautioned_at IS NOT NULL
+    ) AS cautious_application_count
   FROM companies c
 `;
 
@@ -89,6 +107,7 @@ function mapCompanyRow(row: CompanyDtoRow): CompanyDto {
     websites: Array.isArray(row.websites) ? row.websites.map(mapWebsiteRow) : [],
     hrCount: Number(row.hr_count ?? 0),
     applicationCount: Number(row.application_count ?? 0),
+    cautiousApplicationCount: Number(row.cautious_application_count ?? 0),
     archivedAt: row.archived_at ? toIsoString(row.archived_at) : null,
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at)

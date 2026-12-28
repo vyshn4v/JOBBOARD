@@ -681,6 +681,196 @@ code {
   background: var(--danger-soft);
 }
 
+.btn-caution {
+  background: var(--bg);
+  color: var(--warning-strong);
+  border-color: var(--warning-border);
+}
+
+.btn-caution:hover:not(:disabled) {
+  background: var(--warning-soft);
+}
+
+.btn-caution-solid {
+  background: var(--warning);
+  color: #ffffff;
+  border-color: var(--warning);
+}
+
+.btn-caution-solid:hover:not(:disabled) {
+  background: var(--warning-strong);
+  border-color: var(--warning-strong);
+}
+
+.caution-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius);
+  border: 1px solid var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning-strong);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.caution-badge svg,
+.caution-banner-title svg,
+.caution-reminder-bar svg {
+  flex-shrink: 0;
+}
+
+.caution-inline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.caution-banner {
+  padding: 14px 16px;
+  border: 1px solid var(--warning-border);
+  border-inline-start: 4px solid var(--warning);
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+  color: var(--navy);
+  margin-block: 0 22px;
+}
+
+.stripe-fieldset .caution-banner {
+  margin-block: 14px 0;
+}
+
+.caution-banner-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.caution-banner-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.caution-banner-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--warning-strong);
+}
+
+.caution-banner-sub {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--slate);
+}
+
+.caution-banner-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.caution-banner-item {
+  padding: 10px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.caution-banner-item-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.caution-banner-link {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--warning-strong);
+}
+
+.caution-banner-meta {
+  margin-block-start: 4px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.caution-reason-text {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  color: var(--navy);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.caution-reminder-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+  color: var(--warning-strong);
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+.detail-caution-note {
+  margin-block-start: 4px;
+  font-size: 0.82rem;
+  color: var(--warning-strong);
+}
+
+.stripe-tag.company-tag-btn {
+  font: inherit;
+  font-size: 0.74rem;
+  line-height: 1.3;
+  color: var(--indigo);
+  cursor: pointer;
+}
+
+.stripe-tag.company-tag-btn:hover {
+  background: var(--surface-tint);
+  border-color: var(--border-strong);
+  text-decoration: underline;
+}
+
+.stripe-tag.company-tag-btn.caution-company-tag {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+  color: var(--warning-strong);
+}
+
+.stripe-tag.company-tag-btn.caution-company-tag:hover {
+  background: #fef3c7;
+  border-color: var(--warning);
+}
+
+@media (forced-colors: active) {
+  .caution-badge,
+  .caution-banner,
+  .caution-reminder-bar {
+    border: 2px solid CanvasText;
+  }
+}
+
 .btn-link {
   border: 0;
   background: transparent;

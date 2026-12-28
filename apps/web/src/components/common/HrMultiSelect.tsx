@@ -7,6 +7,8 @@ import {
   type KeyboardEvent
 } from 'react';
 import type { HrContactDto } from '../../types/index.js';
+import { getHrCompanies, isHrLinkedToCompany } from '../../utils/hrCompanies.js';
+import { CautionBadge } from './CautionBadge.js';
 
 interface HrMultiSelectProps {
   id: string;
@@ -47,15 +49,17 @@ export function HrMultiSelect({
           hr.fullName,
           hr.roleTitle ?? '',
           hr.email ?? '',
-          hr.companyName ?? ''
+          ...getHrCompanies(hr).map((company) => company.name)
         ]
           .join(' ')
           .toLowerCase()
           .includes(query);
       })
       .sort((a, b) => {
-        const aMatch = prioritizeCompanyId && a.companyId === prioritizeCompanyId ? 0 : 1;
-        const bMatch = prioritizeCompanyId && b.companyId === prioritizeCompanyId ? 0 : 1;
+        const aMatch =
+          prioritizeCompanyId && isHrLinkedToCompany(a, prioritizeCompanyId) ? 0 : 1;
+        const bMatch =
+          prioritizeCompanyId && isHrLinkedToCompany(b, prioritizeCompanyId) ? 0 : 1;
         if (aMatch !== bMatch) {
           return aMatch - bMatch;
         }
@@ -198,7 +202,10 @@ export function HrMultiSelect({
             ) : (
               sortedHrs.map((hr) => {
                 const isCompanyMatch =
-                  Boolean(prioritizeCompanyId) && hr.companyId === prioritizeCompanyId;
+                  Boolean(prioritizeCompanyId) && isHrLinkedToCompany(hr, prioritizeCompanyId);
+                const companyNames = getHrCompanies(hr)
+                  .map((company) => company.name)
+                  .join(', ');
                 return (
                   <label
                     key={hr.id}
@@ -210,9 +217,14 @@ export function HrMultiSelect({
                       onChange={() => toggleHr(hr.id)}
                     />
                     <div className="hr-option-body">
-                      <span className="hr-option-name">{hr.fullName}</span>
+                      <span className="caution-inline-row">
+                        <span className="hr-option-name">{hr.fullName}</span>
+                        {hr.cautiousApplicationCount > 0 ? (
+                          <CautionBadge count={hr.cautiousApplicationCount} />
+                        ) : null}
+                      </span>
                       <span className="role-sub">
-                        {hr.companyName ? `${hr.companyName} • ` : ''}
+                        {companyNames ? `${companyNames} • ` : ''}
                         {hr.roleTitle || hr.email || 'HR Contact'}
                       </span>
                     </div>

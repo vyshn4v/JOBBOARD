@@ -6,6 +6,8 @@ import type { User } from '../src/domain/entities/User.js';
 import type { AuthSessionRepository } from '../src/domain/repositories/AuthSessionRepository.js';
 import type { UserRepository } from '../src/domain/repositories/UserRepository.js';
 import { PgAuthSessionRepository } from '../src/infrastructure/db/repositories/PgAuthSessionRepository.js';
+import { PgCompanyRepository } from '../src/infrastructure/db/repositories/PgCompanyRepository.js';
+import { PgHrRepository } from '../src/infrastructure/db/repositories/PgHrRepository.js';
 import { PgJobApplicationRepository } from '../src/infrastructure/db/repositories/PgJobApplicationRepository.js';
 import { PgLeetCodeRepository } from '../src/infrastructure/db/repositories/PgLeetCodeRepository.js';
 
@@ -180,5 +182,65 @@ test('PgJobApplicationRepository detail query uses grouped HR count join', async
   assert.equal(detail, null);
   assert.match(capturedSql, /GROUP BY jah2\.hr_contact_id/);
   assert.match(capturedSql, /COALESCE\(hr_counts\.application_count, 0\)/);
+  assert.match(capturedSql, /COALESCE\(hr_counts\.cautious_application_count, 0\)/);
   assert.equal(capturedSql.includes('WHERE jah2.hr_contact_id = h.id'), false);
+});
+
+test('PgJobApplicationRepository.findCautiousMatches runs single parameterized query across archived rows', async () => {
+  const capturedQueries: Array<{ sql: string; params: unknown[] }> = [];
+  const pool = {
+    query: async (sql: string, params: unknown[] = []) => {
+      capturedQueries.push({ sql, params });
+      return { rows: [] };
+    }
+  } as unknown as Pool;
+
+  const repo = new PgJobApplicationRepository(pool);
+  const hrId = '44444444-4444-4444-8444-444444444444';
+  const matches = await repo.findCautiousMatches(USER_ID, {
+    companyName: 'Stripe',
+    hrIds: [hrId, 'not-a-uuid']
+  });
+
+  assert.deepEqual(matches, []);
+  assert.equal(capturedQueries.length, 1);
+  assert.match(capturedQueries[0]!.sql, /j\.cautioned_at IS NOT NULL/);
+  assert.equal(capturedQueries[0]!.sql.includes('j.archived_at IS NULL'), false);
+  assert.deepEqual(capturedQueries[0]!.params, [USER_ID, null, 'Stripe', [hrId]]);
+});
+
+test('PgHrRepository and PgCompanyRepository include cross-company application HR links', async () => {
+  const hrQueries: Array<{ sql: string; params: unknown[] }> = [];
+  const hrPool = {
+    query: async (sql: string, params: unknown[] = []) => {
+      hrQueries.push({ sql, params });
+      return { rows: [] };
+    }
+  } as unknown as Pool;
+
+  const companyId = '55555555-5555-4555-8555-555555555555';
+  const hrId = '66666666-6666-4666-8666-666666666666';
+  const hrRepo = new PgHrRepository(hrPool);
+
+  await hrRepo.listByUser(USER_ID, { companyId, query: 'NextGen' });
+  await hrRepo.findById(USER_ID, hrId);
+
+  assert.equal(hrQueries.length, 2);
+  assert.match(hrQueries[0]!.sql, /AS linked_companies/);
+  assert.match(hrQueries[0]!.sql, /j_c\.company_id = \$2/);
+  assert.match(hrQueries[0]!.sql, /c_q\.name ILIKE \$3/);
+  assert.match(hrQueries[1]!.sql, /AS linked_applications/);
+  assert.match(hrQueries[1]!.sql, /AS linked_companies/);
+
+  let companySql = '';
+  const companyPool = {
+    query: async (sql: string) => {
+      companySql = sql;
+      return { rows: [] };
+    }
+  } as unknown as Pool;
+
+  await new PgCompanyRepository(companyPool).findById(USER_ID, companyId);
+  assert.match(companySql, /COUNT\(DISTINCT h\.id\)::int/);
+  assert.match(companySql, /j\.company_id = c\.id/);
 });

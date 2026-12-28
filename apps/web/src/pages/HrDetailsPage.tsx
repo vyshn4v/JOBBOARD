@@ -4,9 +4,14 @@ import {
   setHrContactArchived,
   updateHrContact
 } from '../api/hrsApi.js';
+import { fetchCautiousMatches } from '../api/jobsApi.js';
+import { CautionBadge } from '../components/common/CautionBadge.js';
+import { CautionMatchesBanner } from '../components/common/CautionMatchesBanner.js';
 import { ConfirmDialog } from '../components/common/ConfirmDialog.js';
-import type { CompanyDto, HrContactDto } from '../types/index.js';
+import { StatusBadge } from '../components/common/StatusBadge.js';
+import type { CautiousApplicationMatchDto, CompanyDto, HrContactDto } from '../types/index.js';
 import { attachFormValidationAccessibility } from '../utils/formAccessibility.js';
+import { getHrCompanies } from '../utils/hrCompanies.js';
 
 interface HrDetailsPageProps {
   hrId: string;
@@ -24,6 +29,7 @@ export function HrDetailsPage({
   onNotify
 }: HrDetailsPageProps) {
   const [hr, setHr] = useState<HrContactDto | null>(null);
+  const [cautiousMatches, setCautiousMatches] = useState<CautiousApplicationMatchDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -60,6 +66,12 @@ export function HrDetailsPage({
         const data = await fetchHrContact(hrId, signal);
         setHr(data);
         syncEditForm(data);
+        if (data.cautiousApplicationCount > 0) {
+          const matches = await fetchCautiousMatches({ hrIds: [data.id] }, signal);
+          setCautiousMatches(matches);
+        } else {
+          setCautiousMatches([]);
+        }
       } catch (error) {
         if (!signal?.aborted) {
           setErrorMessage(error instanceof Error ? error.message : 'Unable to load HR contact details.');
@@ -192,6 +204,13 @@ export function HrDetailsPage({
     );
   }
 
+  const allHrCompanies = getHrCompanies(hr);
+  const linkedCompanySummary =
+    allHrCompanies.length > 0
+      ? allHrCompanies.map((company) => company.name).join(', ')
+      : 'Independent / Unassigned';
+  const linkedApplications = hr.linkedApplications ?? [];
+
   return (
     <section className="stripe-container narrow-container">
       <div className="breadcrumb-row">
@@ -227,15 +246,32 @@ export function HrDetailsPage({
 
       <div className="detail-hero">
         <div>
-          <h1>{hr.fullName}</h1>
+          <div className="caution-inline-row">
+            <h1>{hr.fullName}</h1>
+            {hr.cautiousApplicationCount > 0 ? (
+              <CautionBadge count={hr.cautiousApplicationCount} />
+            ) : null}
+          </div>
           <p className="detail-sub">
-            {hr.roleTitle || 'HR Contact'} • {hr.companyName || 'Independent / Unassigned'} •{' '}
+            {hr.roleTitle || 'HR Contact'} • {linkedCompanySummary} •{' '}
             {hr.applicationCount}{' '}
             {hr.applicationCount === 1 ? 'application' : 'applications'}
             {hr.archivedAt ? ` • Archived ${hr.archivedAt.slice(0, 10)}` : ''}
           </p>
         </div>
       </div>
+
+      <CautionMatchesBanner
+        heading={
+          cautiousMatches.length === 1
+            ? '1 cautious application linked to this HR contact'
+            : `${cautiousMatches.length} cautious applications linked to this HR contact`
+        }
+        description="Selecting this HR contact on a new application will remind you about these flagged experiences."
+        matches={cautiousMatches}
+        highlightMatchedHrs={false}
+        onNavigate={onNavigate}
+      />
 
       <div className="stripe-grid-cards">
         <article className="grid-panel span-two">
@@ -265,7 +301,7 @@ export function HrDetailsPage({
               <dd>{hr.fullName}</dd>
               <dt>Role Title</dt>
               <dd>{hr.roleTitle || '—'}</dd>
-              <dt>Company</dt>
+              <dt>Primary Company</dt>
               <dd>
                 {hr.companyId && hr.companyName ? (
                   <button
@@ -277,6 +313,30 @@ export function HrDetailsPage({
                   </button>
                 ) : (
                   'Independent / Unassigned'
+                )}
+              </dd>
+              <dt>All Companies</dt>
+              <dd>
+                {allHrCompanies.length > 0 ? (
+                  <div className="tag-list">
+                    {allHrCompanies.map((company) => (
+                      <button
+                        key={company.id}
+                        type="button"
+                        className={`stripe-tag company-tag-btn${
+                          company.cautiousApplicationCount > 0 ? ' caution-company-tag' : ''
+                        }`}
+                        onClick={() => onNavigate(`/companies/${company.id}`)}
+                      >
+                        {company.name}
+                        {company.applicationCount > 0
+                          ? ` (${company.applicationCount})`
+                          : ''}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  '—'
                 )}
               </dd>
               <dt>Email</dt>
@@ -414,6 +474,53 @@ export function HrDetailsPage({
                 </button>
               </div>
             </form>
+          )}
+        </article>
+
+        <article className="grid-panel span-two">
+          <h2>Linked applications</h2>
+          {linkedApplications.length > 0 ? (
+            linkedApplications.map((app) => (
+              <div key={app.id} className="hr-detail-item">
+                <div>
+                  <div className="caution-inline-row">
+                    <button
+                      type="button"
+                      className="role-link-btn"
+                      onClick={() => onNavigate(`/jobs/${app.id}`)}
+                    >
+                      {app.jobTitle}
+                    </button>
+                    <StatusBadge status={app.status} />
+                    {app.cautionedAt ? <CautionBadge /> : null}
+                    {app.archivedAt ? <span className="stripe-tag">Archived</span> : null}
+                  </div>
+                  <div className="role-sub">
+                    <button
+                      type="button"
+                      className="role-link-btn"
+                      onClick={() => onNavigate(`/companies/${app.companyId}`)}
+                    >
+                      {app.companyName}
+                    </button>{' '}
+                    • Applied {app.appliedAt}
+                  </div>
+                  {app.cautionedAt && app.cautionReason ? (
+                    <p className="detail-caution-note">{app.cautionReason}</p>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  className="btn-link"
+                  aria-label={`View details for ${app.jobTitle} at ${app.companyName}`}
+                  onClick={() => onNavigate(`/jobs/${app.id}`)}
+                >
+                  View details <span aria-hidden="true">›</span>
+                </button>
+              </div>
+            ))
+          ) : (
+            <p className="detail-sub">No applications linked to this HR contact yet.</p>
           )}
         </article>
       </div>

@@ -14,6 +14,8 @@ export interface JobApplication {
   workMode: string | null;
   location: string | null;
   notes: string | null;
+  cautionedAt: Date | null;
+  cautionReason: string | null;
   archivedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;

@@ -26,9 +26,11 @@ import {
 import {
   AddJobApplicationNoteUseCase,
   CreateJobApplicationUseCase,
+  FindCautiousMatchesUseCase,
   GetJobApplicationDetailUseCase,
   ListJobApplicationsUseCase,
   SetJobArchiveUseCase,
+  SetJobCautionUseCase,
   UpdateJobApplicationUseCase,
   UpdateJobStatusUseCase
 } from '../../application/useCases/jobs/JobApplicationUseCases.js';
@@ -98,6 +100,7 @@ import type { UsefulLinkRepository } from '../../domain/repositories/UsefulLinkR
 import type { UserRepository } from '../../domain/repositories/UserRepository.js';
 import type { WebsiteRepository } from '../../domain/repositories/WebsiteRepository.js';
 import type { DatabaseHealthPort } from '../../domain/services/DatabaseHealthPort.js';
+import type { CachePort } from '../../domain/services/CachePort.js';
 import type { DriveStoragePort } from '../../domain/services/DriveStoragePort.js';
 import type { EmailSenderPort } from '../../domain/services/EmailSenderPort.js';
 import type { GoogleOAuthPort } from '../../domain/services/GoogleOAuthPort.js';
@@ -105,6 +108,7 @@ import type { HackerNewsFeedPort } from '../../domain/services/HackerNewsFeedPor
 import type { InterviewAiPort } from '../../domain/services/InterviewAiPort.js';
 import type { LeetCodeCatalogPort } from '../../domain/services/LeetCodeCatalogPort.js';
 import type { LocationCatalogPort } from '../../domain/services/LocationCatalogPort.js';
+import { createCacheClient } from '../../infrastructure/cache/RedisCacheClient.js';
 import { loadEnv, type AppEnv } from '../../infrastructure/config/env.js';
 import { createPgPool, PgDatabaseHealthAdapter } from '../../infrastructure/db/pool.js';
 import { PgAuthSessionRepository } from '../../infrastructure/db/repositories/PgAuthSessionRepository.js';
@@ -160,6 +164,7 @@ export interface AppServerOverrides {
   env?: AppEnv | undefined;
   pool?: Pool | null | undefined;
   databaseHealth?: DatabaseHealthPort | undefined;
+  cache?: CachePort | undefined;
   users?: UserRepository | undefined;
   authSessions?: AuthSessionRepository | undefined;
   companies?: CompanyRepository | undefined;
@@ -187,6 +192,9 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   const ownsPool = overrides.pool === undefined;
   const pool: Pool | null =
     overrides.pool !== undefined ? overrides.pool : env.databaseUrl ? createPgPool(env.databaseUrl) : null;
+  const ownsCache = overrides.cache === undefined;
+  const cache: CachePort =
+    overrides.cache ?? createCacheClient(env.redisUrl, env.redisKeyPrefix ?? 'JOBBOARD');
 
   const databaseHealth = overrides.databaseHealth ?? new PgDatabaseHealthAdapter(pool);
   const users = overrides.users ?? new PgUserRepository(pool);
@@ -251,8 +259,13 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   const tokenCipher = new AesGcmCipher(env.sessionSecret);
   const cookieSigner = new CookieSigner(env.sessionSecret);
 
-  const healthUseCase = new GetHealthStatusUseCase(databaseHealth, readProcessMetrics);
-  const validateSession = new ValidateSessionUseCase(authSessions, users, env.allowedGoogleEmail);
+  const healthUseCase = new GetHealthStatusUseCase(databaseHealth, readProcessMetrics, cache);
+  const validateSession = new ValidateSessionUseCase(
+    authSessions,
+    users,
+    env.allowedGoogleEmail,
+    cache
+  );
   const resolveAccessToken = new ResolveGoogleAccessTokenUseCase(
     authSessions,
     googleOAuth,
@@ -266,13 +279,15 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     env.allowedGoogleEmail
   );
   const getCurrentUser = new GetCurrentUserUseCase(validateSession);
-  const logout = new LogoutUseCase(authSessions);
+  const logout = new LogoutUseCase(authSessions, cache);
 
   const ensureDriveFolder = new EnsureDriveFolderUseCase(
     users,
     driveStorage,
     resolveAccessToken,
-    env.googleDriveFolderId
+    env.googleDriveFolderId,
+    'JOBBOARD Resumes',
+    cache
   );
   const createUploadSession = new CreateResumeUploadSessionUseCase(
     ensureDriveFolder,
@@ -280,40 +295,42 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     driveStorage,
     resumes
   );
-  const createResume = new CreateResumeUseCase(resumes, driveStorage, resolveAccessToken);
-  const listResumes = new ListResumesUseCase(resumes);
-  const setResumeArchive = new SetResumeArchiveUseCase(resumes);
+  const createResume = new CreateResumeUseCase(resumes, driveStorage, resolveAccessToken, cache);
+  const listResumes = new ListResumesUseCase(resumes, cache);
+  const setResumeArchive = new SetResumeArchiveUseCase(resumes, cache);
 
   const companyController = createCompanyController({
-    listCompanies: new ListCompaniesUseCase(companies),
-    getCompany: new GetCompanyUseCase(companies),
-    createCompany: new CreateCompanyUseCase(companies),
-    updateCompany: new UpdateCompanyUseCase(companies),
-    setCompanyArchive: new SetCompanyArchiveUseCase(companies)
+    listCompanies: new ListCompaniesUseCase(companies, cache),
+    getCompany: new GetCompanyUseCase(companies, cache),
+    createCompany: new CreateCompanyUseCase(companies, cache),
+    updateCompany: new UpdateCompanyUseCase(companies, cache),
+    setCompanyArchive: new SetCompanyArchiveUseCase(companies, cache)
   });
 
   const websiteController = createWebsiteController({
     listWebsites: new ListWebsitesUseCase(websites),
-    createWebsite: new CreateWebsiteUseCase(websites),
-    deleteWebsite: new DeleteWebsiteUseCase(websites)
+    createWebsite: new CreateWebsiteUseCase(websites, cache),
+    deleteWebsite: new DeleteWebsiteUseCase(websites, cache)
   });
 
   const hrController = createHrController({
-    listHrs: new ListHrContactsUseCase(hrs),
-    getHr: new GetHrContactUseCase(hrs),
-    createHr: new CreateHrContactUseCase(hrs),
-    updateHr: new UpdateHrContactUseCase(hrs),
-    setHrArchive: new SetHrArchiveUseCase(hrs)
+    listHrs: new ListHrContactsUseCase(hrs, cache),
+    getHr: new GetHrContactUseCase(hrs, cache),
+    createHr: new CreateHrContactUseCase(hrs, cache),
+    updateHr: new UpdateHrContactUseCase(hrs, cache),
+    setHrArchive: new SetHrArchiveUseCase(hrs, cache)
   });
 
   const jobController = createJobController({
-    listJobs: new ListJobApplicationsUseCase(jobs),
-    getJobDetail: new GetJobApplicationDetailUseCase(jobs),
-    createJob: new CreateJobApplicationUseCase(jobs, createResume),
-    updateJob: new UpdateJobApplicationUseCase(jobs),
-    updateJobStatus: new UpdateJobStatusUseCase(jobs),
-    addJobNote: new AddJobApplicationNoteUseCase(jobs),
-    setJobArchive: new SetJobArchiveUseCase(jobs)
+    listJobs: new ListJobApplicationsUseCase(jobs, cache),
+    getJobDetail: new GetJobApplicationDetailUseCase(jobs, cache),
+    findCautiousMatches: new FindCautiousMatchesUseCase(jobs, cache),
+    createJob: new CreateJobApplicationUseCase(jobs, createResume, cache),
+    updateJob: new UpdateJobApplicationUseCase(jobs, cache),
+    updateJobStatus: new UpdateJobStatusUseCase(jobs, cache),
+    addJobNote: new AddJobApplicationNoteUseCase(jobs, cache),
+    setJobCaution: new SetJobCautionUseCase(jobs, cache),
+    setJobArchive: new SetJobArchiveUseCase(jobs, cache)
   });
 
   const driveController = createDriveController(ensureDriveFolder);
@@ -338,32 +355,42 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   });
 
   const locationController = createLocationController({
-    listCountries: new ListCountriesUseCase(locationCatalog),
-    listStates: new ListStatesUseCase(locationCatalog),
-    listCities: new ListCitiesUseCase(locationCatalog)
+    listCountries: new ListCountriesUseCase(locationCatalog, cache),
+    listStates: new ListStatesUseCase(locationCatalog, cache),
+    listCities: new ListCitiesUseCase(locationCatalog, cache)
   });
 
   const leetcodeController = createLeetCodeController({
-    getDashboard: new GetLeetCodeDashboardUseCase(leetcodeRepo),
-    listTags: new ListLeetCodeTagsUseCase(leetcodeRepo),
+    getDashboard: new GetLeetCodeDashboardUseCase(leetcodeRepo, undefined, cache),
+    listTags: new ListLeetCodeTagsUseCase(leetcodeRepo, cache),
     searchCatalog: new SearchLeetCodeCatalogUseCase(leetcodeRepo),
-    syncCatalog: new SyncLeetCodeCatalogUseCase(leetcodeRepo, leetcodeCatalog),
+    syncCatalog: new SyncLeetCodeCatalogUseCase(
+      leetcodeRepo,
+      leetcodeCatalog,
+      undefined,
+      undefined,
+      cache
+    ),
     listBoard: new ListLeetCodeBoardUseCase(leetcodeRepo),
-    saveQuestion: new SaveLeetCodeQuestionUseCase(leetcodeRepo),
-    updateQuestion: new UpdateLeetCodeQuestionUseCase(leetcodeRepo),
-    deleteQuestion: new DeleteLeetCodeQuestionUseCase(leetcodeRepo),
-    importSolved: new ImportSolvedLeetCodeQuestionsUseCase(leetcodeRepo)
+    saveQuestion: new SaveLeetCodeQuestionUseCase(leetcodeRepo, cache),
+    updateQuestion: new UpdateLeetCodeQuestionUseCase(leetcodeRepo, cache),
+    deleteQuestion: new DeleteLeetCodeQuestionUseCase(leetcodeRepo, cache),
+    importSolved: new ImportSolvedLeetCodeQuestionsUseCase(leetcodeRepo, cache)
   });
 
   const interviewBankController = createInterviewBankController({
-    listQuestions: new ListInterviewQuestionsUseCase(interviewQuestionsRepo),
-    listTags: new ListInterviewTagsUseCase(interviewQuestionsRepo),
+    listQuestions: new ListInterviewQuestionsUseCase(interviewQuestionsRepo, cache),
+    listTags: new ListInterviewTagsUseCase(interviewQuestionsRepo, cache),
     getQuestion: new GetInterviewQuestionUseCase(interviewQuestionsRepo),
-    createQuestion: new CreateInterviewQuestionUseCase(interviewQuestionsRepo),
-    updateQuestion: new UpdateInterviewQuestionUseCase(interviewQuestionsRepo),
-    deleteQuestion: new DeleteInterviewQuestionUseCase(interviewQuestionsRepo),
+    createQuestion: new CreateInterviewQuestionUseCase(interviewQuestionsRepo, cache),
+    updateQuestion: new UpdateInterviewQuestionUseCase(interviewQuestionsRepo, cache),
+    deleteQuestion: new DeleteInterviewQuestionUseCase(interviewQuestionsRepo, cache),
     getAiStatus: new GetInterviewAiStatusUseCase(interviewAi),
-    generateSolution: new GenerateInterviewSolutionUseCase(interviewQuestionsRepo, interviewAi)
+    generateSolution: new GenerateInterviewSolutionUseCase(
+      interviewQuestionsRepo,
+      interviewAi,
+      cache
+    )
   });
 
   const syncHackerNews = new SyncHackerNewsUseCase(
@@ -447,11 +474,13 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   router.register('PATCH', '/api/hrs/:id/archive', requireAuth(hrController.setArchived));
 
   router.register('GET', '/api/jobs', requireAuth(jobController.list));
+  router.register('GET', '/api/jobs/cautions', requireAuth(jobController.getCautions));
   router.register('GET', '/api/jobs/:id', requireAuth(jobController.getById));
   router.register('POST', '/api/jobs', requireAuth(jobController.create));
   router.register('PATCH', '/api/jobs/:id', requireAuth(jobController.update));
   router.register('PATCH', '/api/jobs/:id/status', requireAuth(jobController.updateStatus));
   router.register('POST', '/api/jobs/:id/notes', requireAuth(jobController.addNote));
+  router.register('PATCH', '/api/jobs/:id/caution', requireAuth(jobController.setCaution));
   router.register('PATCH', '/api/jobs/:id/archive', requireAuth(jobController.setArchived));
 
   router.register('GET', '/api/locations/countries', requireAuth(locationController.listCountries));
@@ -587,6 +616,9 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
 
   server.on('close', () => {
     scheduler?.stop();
+    if (ownsCache) {
+      void cache.close();
+    }
     if (ownsPool && pool) {
       void pool.end();
     }

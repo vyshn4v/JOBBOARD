@@ -6,6 +6,14 @@ import type {
 } from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
 import type { HrRepository } from '../../../domain/repositories/HrRepository.js';
+import type { CachePort } from '../../../domain/services/CachePort.js';
+import {
+  CACHE_TTLS,
+  cacheKeys,
+  cacheScopes,
+  getOrSetCache,
+  invalidateCacheScopes
+} from '../../cache/cacheKeys.js';
 import {
   normalizeOptionalText,
   normalizeOptionalUrl,
@@ -41,7 +49,10 @@ export function normalizeCreateHrInput(
 }
 
 export class ListHrContactsUseCase {
-  constructor(private readonly hrs: HrRepository) {}
+  constructor(
+    private readonly hrs: HrRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -70,35 +81,75 @@ export class ListHrContactsUseCase {
       normalizedFilters.query = query;
     }
     const pagination = parseOptionalPagination(filters?.page, filters?.limit);
+    const cacheKey = cacheKeys.hrsList(userId, {
+      archived: normalizedFilters.archived ?? false,
+      companyId: normalizedFilters.companyId,
+      query: normalizedFilters.query?.toLowerCase(),
+      page: pagination?.page,
+      limit: pagination?.limit
+    });
+    const cacheOptions = {
+      ttlSeconds: CACHE_TTLS.workspace,
+      scopes: [cacheScopes.hrs(userId)]
+    };
     if (pagination) {
-      return this.hrs.listPageByUser(userId, normalizedFilters, pagination);
+      return getOrSetCache(this.cache, cacheKey, cacheOptions, () =>
+        this.hrs.listPageByUser(userId, normalizedFilters, pagination)
+      );
     }
-    return this.hrs.listByUser(userId, normalizedFilters);
+    return getOrSetCache(this.cache, cacheKey, cacheOptions, () =>
+      this.hrs.listByUser(userId, normalizedFilters)
+    );
   }
 }
 
 export class GetHrContactUseCase {
-  constructor(private readonly hrs: HrRepository) {}
+  constructor(
+    private readonly hrs: HrRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(userId: string, hrId: string): Promise<HrContactDto> {
-    const hr = await this.hrs.findById(userId, hrId);
-    if (!hr) {
-      throw new DomainError('NOT_FOUND', 'HR contact not found.');
-    }
-    return hr;
+    return getOrSetCache(
+      this.cache,
+      cacheKeys.hrDetail(userId, hrId),
+      {
+        ttlSeconds: CACHE_TTLS.workspace,
+        scopes: [cacheScopes.hrs(userId)]
+      },
+      async () => {
+        const hr = await this.hrs.findById(userId, hrId);
+        if (!hr) {
+          throw new DomainError('NOT_FOUND', 'HR contact not found.');
+        }
+        return hr;
+      }
+    );
   }
 }
 
 export class CreateHrContactUseCase {
-  constructor(private readonly hrs: HrRepository) {}
+  constructor(
+    private readonly hrs: HrRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(userId: string, input: CreateHrContactInput): Promise<HrContactDto> {
-    return this.hrs.create(userId, normalizeCreateHrInput(input));
+    const created = await this.hrs.create(userId, normalizeCreateHrInput(input));
+    await invalidateCacheScopes(this.cache, [
+      cacheScopes.hrs(userId),
+      cacheScopes.companies(userId),
+      cacheScopes.jobs(userId)
+    ]);
+    return created;
   }
 }
 
 export class UpdateHrContactUseCase {
-  constructor(private readonly hrs: HrRepository) {}
+  constructor(
+    private readonly hrs: HrRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -133,12 +184,20 @@ export class UpdateHrContactUseCase {
     if (!updated) {
       throw new DomainError('NOT_FOUND', 'HR contact not found.');
     }
+    await invalidateCacheScopes(this.cache, [
+      cacheScopes.hrs(userId),
+      cacheScopes.companies(userId),
+      cacheScopes.jobs(userId)
+    ]);
     return updated;
   }
 }
 
 export class SetHrArchiveUseCase {
-  constructor(private readonly hrs: HrRepository) {}
+  constructor(
+    private readonly hrs: HrRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -152,6 +211,11 @@ export class SetHrArchiveUseCase {
     if (!updated) {
       throw new DomainError('NOT_FOUND', 'HR contact not found.');
     }
+    await invalidateCacheScopes(this.cache, [
+      cacheScopes.hrs(userId),
+      cacheScopes.companies(userId),
+      cacheScopes.jobs(userId)
+    ]);
     return updated;
   }
 }

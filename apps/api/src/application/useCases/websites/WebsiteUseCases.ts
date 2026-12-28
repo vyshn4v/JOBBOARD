@@ -1,6 +1,8 @@
 import type { CompanyWebsiteDto, CreateWebsiteInput } from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
 import type { WebsiteRepository } from '../../../domain/repositories/WebsiteRepository.js';
+import type { CachePort } from '../../../domain/services/CachePort.js';
+import { cacheScopes, invalidateCacheScopes } from '../../cache/cacheKeys.js';
 import {
   normalizeOptionalText,
   normalizeRequiredHttpUrl
@@ -17,7 +19,10 @@ export class ListWebsitesUseCase {
 }
 
 export class CreateWebsiteUseCase {
-  constructor(private readonly websites: WebsiteRepository) {}
+  constructor(
+    private readonly websites: WebsiteRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -33,17 +38,29 @@ export class CreateWebsiteUseCase {
       }
       payload.isPrimary = input.isPrimary;
     }
-    return this.websites.createForCompany(userId, companyId, payload);
+    const created = await this.websites.createForCompany(userId, companyId, payload);
+    await invalidateCacheScopes(this.cache, [
+      cacheScopes.companies(userId),
+      cacheScopes.jobs(userId)
+    ]);
+    return created;
   }
 }
 
 export class DeleteWebsiteUseCase {
-  constructor(private readonly websites: WebsiteRepository) {}
+  constructor(
+    private readonly websites: WebsiteRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(userId: string, websiteId: string): Promise<void> {
     const deleted = await this.websites.delete(userId, websiteId);
     if (!deleted) {
       throw new DomainError('NOT_FOUND', 'Company website not found.');
     }
+    await invalidateCacheScopes(this.cache, [
+      cacheScopes.companies(userId),
+      cacheScopes.jobs(userId)
+    ]);
   }
 }

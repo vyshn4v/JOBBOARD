@@ -84,6 +84,37 @@
   background: var(--surface-tint);
 }
 
+.stripe-table tbody tr.is-cautious,
+.stripe-table tbody tr.is-cautious th {
+  background: var(--warning-soft);
+}
+
+.stripe-table tbody tr.is-cautious th {
+  box-shadow: inset 3px 0 0 var(--warning);
+}
+
+.stripe-table tbody tr.is-cautious:hover,
+.stripe-table tbody tr.is-cautious:hover th {
+  background: #fef3c7;
+}
+
+.caution-row-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  margin-block-start: 4px;
+}
+
+.caution-row-reason {
+  font-size: 0.74rem;
+  color: var(--warning-strong);
+  max-inline-size: 165px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .stripe-table td:nth-child(2)::before { content: var(--col-2) ": "; font-weight: 600; color: var(--muted); }
 .stripe-table td:nth-child(3)::before { content: var(--col-3) ": "; font-weight: 600; color: var(--muted); }
 .stripe-table td:nth-child(4)::before { content: var(--col-4) ": "; font-weight: 600; color: var(--muted); }

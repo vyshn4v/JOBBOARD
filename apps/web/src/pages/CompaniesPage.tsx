@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fetchCompaniesPage } from '../api/companiesApi.js';
+import { CautionBadge } from '../components/common/CautionBadge.js';
 import { DataTable, type DataTableColumn } from '../components/common/DataTable.js';
 import {
   PaginationBar,
@@ -204,15 +205,23 @@ export function CompaniesPage({
               </tr>
             ) : (
               items.map((company) => (
-                <tr key={company.id}>
+                <tr
+                  key={company.id}
+                  className={company.cautiousApplicationCount > 0 ? 'is-cautious' : undefined}
+                >
                   <th scope="row" className="company-cell">
-                    <button
-                      type="button"
-                      className="role-link-btn"
-                      onClick={() => onNavigate(`/companies/${company.id}`)}
-                    >
-                      {company.name}
-                    </button>
+                    <div className="caution-inline-row">
+                      <button
+                        type="button"
+                        className="role-link-btn"
+                        onClick={() => onNavigate(`/companies/${company.id}`)}
+                      >
+                        {company.name}
+                      </button>
+                      {company.cautiousApplicationCount > 0 ? (
+                        <CautionBadge count={company.cautiousApplicationCount} />
+                      ) : null}
+                    </div>
                   </th>
                   <td>{company.industry || '—'}</td>
                   <td>{company.location || '—'}</td>

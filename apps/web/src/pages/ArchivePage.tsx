@@ -3,6 +3,7 @@ import { fetchCompaniesPage, setCompanyArchived } from '../api/companiesApi.js';
 import { fetchHrContactsPage, setHrContactArchived } from '../api/hrsApi.js';
 import { fetchJobApplicationsPage, setJobApplicationArchived } from '../api/jobsApi.js';
 import { fetchResumesPage, setResumeArchived } from '../api/resumesApi.js';
+import { CautionBadge } from '../components/common/CautionBadge.js';
 import { DataTable, type DataTableColumn } from '../components/common/DataTable.js';
 import {
   PaginationBar,
@@ -17,6 +18,7 @@ import {
   type JobApplicationListItemDto,
   type ResumeDto
 } from '../types/index.js';
+import { getHrCompanies } from '../utils/hrCompanies.js';
 
 interface ArchivePageProps {
   companies: CompanyDto[];
@@ -564,7 +566,7 @@ export function ArchivePage({
               </tr>
             ) : (
               archivedJobs.map((job) => (
-                <tr key={job.id}>
+                <tr key={job.id} className={job.cautionedAt ? 'is-cautious' : undefined}>
                   <th scope="row">
                     <button
                       type="button"
@@ -574,6 +576,14 @@ export function ArchivePage({
                       {job.jobTitle}
                     </button>
                     <span className="role-sub">{job.workMode || 'Unspecified'}</span>
+                    {job.cautionedAt ? (
+                      <div className="caution-row-meta">
+                        <CautionBadge />
+                        {job.cautionReason ? (
+                          <span className="caution-row-reason">{job.cautionReason}</span>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </th>
                   <td className="company-cell">{job.companyName}</td>
                   <td>
@@ -718,29 +728,45 @@ export function ArchivePage({
               </tr>
             ) : (
               archivedHrs.map((hr) => (
-                <tr key={hr.id}>
+                <tr key={hr.id} className={hr.cautiousApplicationCount > 0 ? 'is-cautious' : undefined}>
                   <th scope="row" className="company-cell">
-                    <button
-                      type="button"
-                      className="role-link-btn"
-                      onClick={() => onNavigate(`/hrs/${hr.id}`)}
-                    >
-                      {hr.fullName}
-                    </button>
-                  </th>
-                  <td>{hr.roleTitle || '—'}</td>
-                  <td>
-                    {hr.companyId && hr.companyName ? (
+                    <div className="caution-inline-row">
                       <button
                         type="button"
                         className="role-link-btn"
-                        onClick={() => onNavigate(`/companies/${hr.companyId}`)}
+                        onClick={() => onNavigate(`/hrs/${hr.id}`)}
                       >
-                        {hr.companyName}
+                        {hr.fullName}
                       </button>
-                    ) : (
-                      hr.companyName || 'Unassigned'
-                    )}
+                      {hr.cautiousApplicationCount > 0 ? (
+                        <CautionBadge count={hr.cautiousApplicationCount} />
+                      ) : null}
+                    </div>
+                  </th>
+                  <td>{hr.roleTitle || '—'}</td>
+                  <td>
+                    {(() => {
+                      const hrCompanies = getHrCompanies(hr);
+                      if (hrCompanies.length === 0) {
+                        return 'Unassigned';
+                      }
+                      return (
+                        <div className="tag-list">
+                          {hrCompanies.map((company) => (
+                            <button
+                              key={company.id}
+                              type="button"
+                              className={`stripe-tag company-tag-btn${
+                                company.cautiousApplicationCount > 0 ? ' caution-company-tag' : ''
+                              }`}
+                              onClick={() => onNavigate(`/companies/${company.id}`)}
+                            >
+                              {company.name}
+                            </button>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </td>
                   <td>{hr.email || '—'}</td>
                   <td className="tabular-cell">{hr.phone || '—'}</td>
@@ -838,15 +864,23 @@ export function ArchivePage({
               </tr>
             ) : (
               archivedCompanies.map((company) => (
-                <tr key={company.id}>
+                <tr
+                  key={company.id}
+                  className={company.cautiousApplicationCount > 0 ? 'is-cautious' : undefined}
+                >
                   <th scope="row" className="company-cell">
-                    <button
-                      type="button"
-                      className="role-link-btn"
-                      onClick={() => onNavigate(`/companies/${company.id}`)}
-                    >
-                      {company.name}
-                    </button>
+                    <div className="caution-inline-row">
+                      <button
+                        type="button"
+                        className="role-link-btn"
+                        onClick={() => onNavigate(`/companies/${company.id}`)}
+                      >
+                        {company.name}
+                      </button>
+                      {company.cautiousApplicationCount > 0 ? (
+                        <CautionBadge count={company.cautiousApplicationCount} />
+                      ) : null}
+                    </div>
                   </th>
                   <td>{company.industry || '—'}</td>
                   <td>{company.location || '—'}</td>

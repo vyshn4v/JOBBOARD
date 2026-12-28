@@ -23,8 +23,10 @@ import {
 } from '../src/application/useCases/hrs/HrUseCases.js';
 import {
   CreateJobApplicationUseCase,
+  FindCautiousMatchesUseCase,
   ListJobApplicationsUseCase,
   SetJobArchiveUseCase,
+  SetJobCautionUseCase,
   UpdateJobStatusUseCase
 } from '../src/application/useCases/jobs/JobApplicationUseCases.js';
 import { CreateResumeUseCase } from '../src/application/useCases/resumes/ResumeUseCases.js';
@@ -48,6 +50,7 @@ const dummyCompany: CompanyDto = {
   websites: [],
   hrCount: 0,
   applicationCount: 0,
+  cautiousApplicationCount: 0,
   archivedAt: null,
   createdAt: new Date().toISOString(),
   updatedAt: new Date().toISOString()
@@ -73,6 +76,7 @@ const dummyHr: HrContactDto = {
   roleTitle: null,
   notes: null,
   applicationCount: 0,
+  cautiousApplicationCount: 0,
   archivedAt: null,
   createdAt: new Date().toISOString(),
   updatedAt: new Date().toISOString()
@@ -205,16 +209,25 @@ test('Company, Website, and HR use cases validate inputs and map NOT_FOUND clean
 test('Job application use cases enforce status, date, company XOR, and resume rules', async () => {
   let capturedInput: unknown = null;
   let capturedArchivedFilter: boolean | undefined;
+  let capturedCautiousFilter: boolean | undefined;
+  let capturedCautionLookup: unknown = null;
+  let capturedSetCaution: { jobId: string; cautious: boolean; reason: string | null } | null = null;
   const jobsRepo: JobApplicationRepository = {
     listByUser: async (_uid, filters) => {
       capturedArchivedFilter = filters?.archived;
+      capturedCautiousFilter = filters?.cautious;
       return [];
     },
     listPageByUser: async (_uid, filters, pagination) => {
       capturedArchivedFilter = filters.archived;
+      capturedCautiousFilter = filters.cautious;
       return { items: [], total: 0, page: 1, limit: pagination.limit, totalPages: 1 };
     },
     findDetailById: async () => null,
+    findCautiousMatches: async (_uid, params) => {
+      capturedCautionLookup = params;
+      return [];
+    },
     createAtomic: async (_uid, input) => {
       capturedInput = input;
       return {
@@ -233,12 +246,15 @@ test('Job application use cases enforce status, date, company XOR, and resume ru
           industry: null,
           location: null,
           notes: null,
-          websites: []
+          websites: [],
+          cautiousApplicationCount: 0
         },
         selectedWebsite: null,
         hrContacts: [],
         resume: dummyResume,
         statusHistory: [],
+        cautionedAt: null,
+        cautionReason: null,
         archivedAt: null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
@@ -247,6 +263,41 @@ test('Job application use cases enforce status, date, company XOR, and resume ru
     updateStatus: async () => null,
     addNote: async () => null,
     update: async () => null,
+    setCaution: async (_uid, jobId, cautious, reason) => {
+      capturedSetCaution = { jobId, cautious, reason };
+      if (jobId === 'missing') {
+        return null;
+      }
+      return {
+        id: jobId,
+        jobTitle: 'Engineer',
+        jobUrl: null,
+        status: 'APPLIED',
+        appliedAt: '2026-12-07',
+        workMode: null,
+        salaryRange: null,
+        location: null,
+        notes: null,
+        company: {
+          id: 'c1',
+          name: 'Stripe',
+          industry: null,
+          location: null,
+          notes: null,
+          websites: [],
+          cautiousApplicationCount: cautious ? 1 : 0
+        },
+        selectedWebsite: null,
+        hrContacts: [],
+        resume: dummyResume,
+        statusHistory: [],
+        cautionedAt: cautious ? new Date().toISOString() : null,
+        cautionReason: cautious ? reason : null,
+        archivedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      } satisfies JobApplicationDetailDto;
+    },
     setArchived: async () => null
   };
 
@@ -324,6 +375,61 @@ test('Job application use cases enforce status, date, company XOR, and resume ru
 
   await new ListJobApplicationsUseCase(jobsRepo).execute('u1', { archived: 'true' });
   assert.equal(capturedArchivedFilter, true);
+
+  await assert.rejects(
+    () =>
+      new ListJobApplicationsUseCase(jobsRepo).execute('u1', {
+        cautious: 'invalid'
+      }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+
+  await new ListJobApplicationsUseCase(jobsRepo).execute('u1', { cautious: 'true' });
+  assert.equal(capturedCautiousFilter, true);
+  await new ListJobApplicationsUseCase(jobsRepo).execute('u1', { cautious: 'false' });
+  assert.equal(capturedCautiousFilter, false);
+
+  await assert.rejects(
+    () => new SetJobCautionUseCase(jobsRepo).execute('u1', 'j1', 'yes', 'bad'),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await assert.rejects(
+    () => new SetJobCautionUseCase(jobsRepo).execute('u1', 'j1', true, 'a'.repeat(1001)),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await assert.rejects(
+    () => new SetJobCautionUseCase(jobsRepo).execute('u1', 'missing', true, 'Unhealthy call'),
+    (err) => err instanceof DomainError && err.code === 'NOT_FOUND'
+  );
+  await new SetJobCautionUseCase(jobsRepo).execute('u1', 'j1', true, '  Unhealthy interview  ');
+  assert.deepEqual(capturedSetCaution, {
+    jobId: 'j1',
+    cautious: true,
+    reason: 'Unhealthy interview'
+  });
+  await new SetJobCautionUseCase(jobsRepo).execute('u1', 'j1', false, 'should clear');
+  assert.deepEqual(capturedSetCaution, {
+    jobId: 'j1',
+    cautious: false,
+    reason: null
+  });
+
+  const emptyMatches = await new FindCautiousMatchesUseCase(jobsRepo).execute('u1', {
+    companyId: '  ',
+    companyName: '',
+    hrIds: ' , '
+  });
+  assert.deepEqual(emptyMatches, []);
+  assert.equal(capturedCautionLookup, null);
+
+  await new FindCautiousMatchesUseCase(jobsRepo).execute('u1', {
+    companyName: '  Stripe  ',
+    hrIds: ' h1 , h2,h1 '
+  });
+  assert.deepEqual(capturedCautionLookup, {
+    companyName: 'Stripe',
+    hrIds: ['h1', 'h2']
+  });
 
   await assert.rejects(
     () => new SetJobArchiveUseCase(jobsRepo).execute('u1', 'j1', 'true'),

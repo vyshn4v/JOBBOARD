@@ -4,7 +4,15 @@ import type {
   ResumeListFilters,
   ResumeRepository
 } from '../../../domain/repositories/ResumeRepository.js';
+import type { CachePort } from '../../../domain/services/CachePort.js';
 import type { DriveStoragePort } from '../../../domain/services/DriveStoragePort.js';
+import {
+  CACHE_TTLS,
+  cacheKeys,
+  cacheScopes,
+  getOrSetCache,
+  invalidateCacheScopes
+} from '../../cache/cacheKeys.js';
 import {
   normalizeOptionalText,
   normalizeRequiredHttpUrl,
@@ -36,7 +44,8 @@ export class CreateResumeUseCase {
   constructor(
     private readonly resumes: ResumeRepository,
     private readonly driveStorage: DriveStoragePort,
-    private readonly resolveAccessToken: ResolveGoogleAccessTokenUseCase
+    private readonly resolveAccessToken: ResolveGoogleAccessTokenUseCase,
+    private readonly cache?: CachePort
   ) {}
 
   async execute(
@@ -72,7 +81,7 @@ export class CreateResumeUseCase {
           ? cleanFileName
           : formatVersionedFileName(cleanFileName, requestedVersion);
 
-      return this.resumes.create(userId, {
+      const created = await this.resumes.create(userId, {
         title,
         version: requestedVersion,
         baseFileName,
@@ -82,6 +91,11 @@ export class CreateResumeUseCase {
         driveFileId: metadata.id,
         driveUrl: metadata.webViewLink
       });
+      await invalidateCacheScopes(this.cache, [
+        cacheScopes.resumes(userId),
+        cacheScopes.jobs(userId)
+      ]);
+      return created;
     }
 
     const rawDriveUrl = normalizeOptionalText(input.driveUrl);
@@ -103,7 +117,7 @@ export class CreateResumeUseCase {
     const maxVersion = await this.resumes.getMaxVersionByBaseFileName(userId, baseFileName);
     const version = maxVersion + 1;
 
-    return this.resumes.create(userId, {
+    const created = await this.resumes.create(userId, {
       title,
       version,
       baseFileName,
@@ -113,11 +127,19 @@ export class CreateResumeUseCase {
       driveFileId: extractDriveFileIdFromUrl(driveUrl),
       driveUrl
     });
+    await invalidateCacheScopes(this.cache, [
+      cacheScopes.resumes(userId),
+      cacheScopes.jobs(userId)
+    ]);
+    return created;
   }
 }
 
 export class ListResumesUseCase {
-  constructor(private readonly resumes: ResumeRepository) {}
+  constructor(
+    private readonly resumes: ResumeRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -149,15 +171,33 @@ export class ListResumesUseCase {
       filters.sort = sort;
     }
     const pagination = parseOptionalPagination(rawFilters?.page, rawFilters?.limit);
+    const cacheKey = cacheKeys.resumesList(userId, {
+      archived: filters.archived ?? false,
+      query: filters.query?.toLowerCase(),
+      sort: filters.sort,
+      page: pagination?.page,
+      limit: pagination?.limit
+    });
+    const cacheOptions = {
+      ttlSeconds: CACHE_TTLS.workspace,
+      scopes: [cacheScopes.resumes(userId)]
+    };
     if (pagination) {
-      return this.resumes.listPageByUser(userId, filters, pagination);
+      return getOrSetCache(this.cache, cacheKey, cacheOptions, () =>
+        this.resumes.listPageByUser(userId, filters, pagination)
+      );
     }
-    return this.resumes.listByUser(userId, filters);
+    return getOrSetCache(this.cache, cacheKey, cacheOptions, () =>
+      this.resumes.listByUser(userId, filters)
+    );
   }
 }
 
 export class SetResumeArchiveUseCase {
-  constructor(private readonly resumes: ResumeRepository) {}
+  constructor(
+    private readonly resumes: ResumeRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(userId: string, resumeId: string, rawArchived: unknown): Promise<ResumeDto> {
     if (typeof rawArchived !== 'boolean') {
@@ -167,6 +207,10 @@ export class SetResumeArchiveUseCase {
     if (!updated) {
       throw new DomainError('NOT_FOUND', 'Resume not found.');
     }
+    await invalidateCacheScopes(this.cache, [
+      cacheScopes.resumes(userId),
+      cacheScopes.jobs(userId)
+    ]);
     return updated;
   }
 }

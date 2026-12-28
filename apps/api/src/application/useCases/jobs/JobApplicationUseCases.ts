@@ -1,6 +1,7 @@
 import {
   isApplicationStatus,
   type ApplicationStatus,
+  type CautiousApplicationMatchDto,
   type CreateJobApplicationInput,
   type JobApplicationDetailDto,
   type JobApplicationListItemDto,
@@ -9,9 +10,18 @@ import {
 } from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
 import type {
+  CautionLookupParams,
   JobApplicationFilters,
   JobApplicationRepository
 } from '../../../domain/repositories/JobApplicationRepository.js';
+import type { CachePort } from '../../../domain/services/CachePort.js';
+import {
+  CACHE_TTLS,
+  cacheKeys,
+  cacheScopes,
+  getOrSetCache,
+  invalidateCacheScopes
+} from '../../cache/cacheKeys.js';
 import {
   normalizeIdList,
   normalizeOptionalIsoDate,
@@ -25,8 +35,20 @@ import { normalizeCreateCompanyInput } from '../companies/CompanyUseCases.js';
 import { normalizeCreateHrInput } from '../hrs/HrUseCases.js';
 import type { CreateResumeUseCase } from '../resumes/ResumeUseCases.js';
 
+function jobMutationScopes(userId: string): string[] {
+  return [
+    cacheScopes.jobs(userId),
+    cacheScopes.companies(userId),
+    cacheScopes.hrs(userId),
+    cacheScopes.resumes(userId)
+  ];
+}
+
 export class ListJobApplicationsUseCase {
-  constructor(private readonly jobs: JobApplicationRepository) {}
+  constructor(
+    private readonly jobs: JobApplicationRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -36,6 +58,7 @@ export class ListJobApplicationsUseCase {
       query?: string | undefined;
       sort?: string | undefined;
       archived?: string | undefined;
+      cautious?: string | undefined;
       page?: string | undefined;
       limit?: string | undefined;
     }
@@ -48,6 +71,14 @@ export class ListJobApplicationsUseCase {
         throw new DomainError('VALIDATION', 'archived must be true or false.');
       }
       filters.archived = archived === 'true';
+    }
+
+    const cautious = normalizeOptionalText(rawFilters?.cautious);
+    if (cautious) {
+      if (cautious !== 'true' && cautious !== 'false') {
+        throw new DomainError('VALIDATION', 'cautious must be true or false.');
+      }
+      filters.cautious = cautious === 'true';
     }
 
     const status = normalizeOptionalText(rawFilters?.status);
@@ -77,30 +108,62 @@ export class ListJobApplicationsUseCase {
     }
 
     const pagination = parseOptionalPagination(rawFilters?.page, rawFilters?.limit);
+    const cacheKey = cacheKeys.jobsList(userId, {
+      archived: filters.archived ?? false,
+      cautious: filters.cautious,
+      status: filters.status,
+      companyId: filters.companyId,
+      query: filters.query?.toLowerCase(),
+      sort: filters.sort,
+      page: pagination?.page,
+      limit: pagination?.limit
+    });
+    const cacheOptions = {
+      ttlSeconds: CACHE_TTLS.workspace,
+      scopes: [cacheScopes.jobs(userId)]
+    };
     if (pagination) {
-      return this.jobs.listPageByUser(userId, filters, pagination);
+      return getOrSetCache(this.cache, cacheKey, cacheOptions, () =>
+        this.jobs.listPageByUser(userId, filters, pagination)
+      );
     }
 
-    return this.jobs.listByUser(userId, filters);
+    return getOrSetCache(this.cache, cacheKey, cacheOptions, () =>
+      this.jobs.listByUser(userId, filters)
+    );
   }
 }
 
 export class GetJobApplicationDetailUseCase {
-  constructor(private readonly jobs: JobApplicationRepository) {}
+  constructor(
+    private readonly jobs: JobApplicationRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(userId: string, jobId: string): Promise<JobApplicationDetailDto> {
-    const detail = await this.jobs.findDetailById(userId, jobId);
-    if (!detail) {
-      throw new DomainError('NOT_FOUND', 'Job application not found.');
-    }
-    return detail;
+    return getOrSetCache(
+      this.cache,
+      cacheKeys.jobDetail(userId, jobId),
+      {
+        ttlSeconds: CACHE_TTLS.workspace,
+        scopes: [cacheScopes.jobs(userId)]
+      },
+      async () => {
+        const detail = await this.jobs.findDetailById(userId, jobId);
+        if (!detail) {
+          throw new DomainError('NOT_FOUND', 'Job application not found.');
+        }
+        return detail;
+      }
+    );
   }
 }
 
 export class CreateJobApplicationUseCase {
   constructor(
     private readonly jobs: JobApplicationRepository,
-    private readonly createResume: CreateResumeUseCase
+    private readonly createResume: CreateResumeUseCase,
+    private readonly cache?: CachePort
   ) {}
 
   async execute(
@@ -199,12 +262,17 @@ export class CreateJobApplicationUseCase {
       }
     }
 
-    return this.jobs.createAtomic(userId, sanitizedInput);
+    const created = await this.jobs.createAtomic(userId, sanitizedInput);
+    await invalidateCacheScopes(this.cache, jobMutationScopes(userId));
+    return created;
   }
 }
 
 export class UpdateJobStatusUseCase {
-  constructor(private readonly jobs: JobApplicationRepository) {}
+  constructor(
+    private readonly jobs: JobApplicationRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -218,12 +286,16 @@ export class UpdateJobStatusUseCase {
     if (!updated) {
       throw new DomainError('NOT_FOUND', 'Job application not found.');
     }
+    await invalidateCacheScopes(this.cache, jobMutationScopes(userId));
     return updated;
   }
 }
 
 export class UpdateJobApplicationUseCase {
-  constructor(private readonly jobs: JobApplicationRepository) {}
+  constructor(
+    private readonly jobs: JobApplicationRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -270,12 +342,16 @@ export class UpdateJobApplicationUseCase {
     if (!updated) {
       throw new DomainError('NOT_FOUND', 'Job application not found.');
     }
+    await invalidateCacheScopes(this.cache, jobMutationScopes(userId));
     return updated;
   }
 }
 
 export class AddJobApplicationNoteUseCase {
-  constructor(private readonly jobs: JobApplicationRepository) {}
+  constructor(
+    private readonly jobs: JobApplicationRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -290,12 +366,108 @@ export class AddJobApplicationNoteUseCase {
     if (!updated) {
       throw new DomainError('NOT_FOUND', 'Job application not found.');
     }
+    await invalidateCacheScopes(this.cache, [cacheScopes.jobs(userId)]);
+    return updated;
+  }
+}
+
+export class FindCautiousMatchesUseCase {
+  constructor(
+    private readonly jobs: JobApplicationRepository,
+    private readonly cache?: CachePort
+  ) {}
+
+  async execute(
+    userId: string,
+    rawParams?: {
+      companyId?: string | undefined;
+      companyName?: string | undefined;
+      hrIds?: string | undefined;
+    }
+  ): Promise<CautiousApplicationMatchDto[]> {
+    const params: CautionLookupParams = {};
+
+    const companyId = normalizeOptionalText(rawParams?.companyId);
+    if (companyId) {
+      params.companyId = companyId;
+    }
+
+    const companyName = normalizeOptionalText(rawParams?.companyName);
+    if (companyName) {
+      params.companyName = companyName;
+    }
+
+    const rawHrIds = normalizeOptionalText(rawParams?.hrIds);
+    if (rawHrIds) {
+      const hrIds = Array.from(
+        new Set(
+          rawHrIds
+            .split(',')
+            .map((id) => id.trim())
+            .filter((id) => id.length > 0)
+        )
+      );
+      if (hrIds.length > 0) {
+        params.hrIds = hrIds;
+      }
+    }
+
+    if (!params.companyId && !params.companyName && !params.hrIds) {
+      return [];
+    }
+
+    const cacheKey = cacheKeys.jobCautions(userId, {
+      companyId: params.companyId,
+      companyName: params.companyName?.toLowerCase(),
+      hrIds: params.hrIds ? [...params.hrIds].sort().join(',') : undefined
+    });
+    return getOrSetCache(
+      this.cache,
+      cacheKey,
+      {
+        ttlSeconds: CACHE_TTLS.workspace,
+        scopes: [cacheScopes.jobs(userId)]
+      },
+      () => this.jobs.findCautiousMatches(userId, params)
+    );
+  }
+}
+
+export class SetJobCautionUseCase {
+  constructor(
+    private readonly jobs: JobApplicationRepository,
+    private readonly cache?: CachePort
+  ) {}
+
+  async execute(
+    userId: string,
+    jobId: string,
+    rawCautious: unknown,
+    rawReason?: unknown
+  ): Promise<JobApplicationDetailDto> {
+    if (typeof rawCautious !== 'boolean') {
+      throw new DomainError('VALIDATION', 'cautious must be a boolean.');
+    }
+
+    const reason = rawCautious ? normalizeOptionalText(rawReason) : null;
+    if (reason && reason.length > 1000) {
+      throw new DomainError('VALIDATION', 'Caution reason must be 1000 characters or fewer.');
+    }
+
+    const updated = await this.jobs.setCaution(userId, jobId, rawCautious, reason);
+    if (!updated) {
+      throw new DomainError('NOT_FOUND', 'Job application not found.');
+    }
+    await invalidateCacheScopes(this.cache, jobMutationScopes(userId));
     return updated;
   }
 }
 
 export class SetJobArchiveUseCase {
-  constructor(private readonly jobs: JobApplicationRepository) {}
+  constructor(
+    private readonly jobs: JobApplicationRepository,
+    private readonly cache?: CachePort
+  ) {}
 
   async execute(
     userId: string,
@@ -309,6 +481,7 @@ export class SetJobArchiveUseCase {
     if (!updated) {
       throw new DomainError('NOT_FOUND', 'Job application not found.');
     }
+    await invalidateCacheScopes(this.cache, jobMutationScopes(userId));
     return updated;
   }
 }

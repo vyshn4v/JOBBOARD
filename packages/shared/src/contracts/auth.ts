@@ -26,6 +26,7 @@ export interface HealthStatusDto {
   status: 'ok' | 'degraded';
   service: string;
   database: 'connected' | 'not_configured' | 'error';
+  redis?: 'connected' | 'not_configured' | 'error';
   rssMb: number;
   heapUsedMb: number;
   uptimeSeconds: number;

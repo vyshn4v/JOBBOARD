@@ -5,11 +5,15 @@ import {
   setCompanyArchived,
   updateCompany
 } from '../api/companiesApi.js';
+import { fetchCautiousMatches } from '../api/jobsApi.js';
+import { CautionBadge } from '../components/common/CautionBadge.js';
+import { CautionMatchesBanner } from '../components/common/CautionMatchesBanner.js';
 import { ConfirmDialog } from '../components/common/ConfirmDialog.js';
 import { LocationPicker } from '../components/common/LocationPicker.js';
 import { WebsiteModal } from '../components/modals/WebsiteModal.js';
-import type { CompanyDto, HrContactDto } from '../types/index.js';
+import type { CautiousApplicationMatchDto, CompanyDto, HrContactDto } from '../types/index.js';
 import { attachFormValidationAccessibility } from '../utils/formAccessibility.js';
+import { isHrLinkedToCompany } from '../utils/hrCompanies.js';
 
 interface CompanyDetailsPageProps {
   companyId: string;
@@ -31,6 +35,7 @@ export function CompanyDetailsPage({
   onNotify
 }: CompanyDetailsPageProps) {
   const [company, setCompany] = useState<CompanyDto | null>(null);
+  const [cautiousMatches, setCautiousMatches] = useState<CautiousApplicationMatchDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -62,6 +67,12 @@ export function CompanyDetailsPage({
         const data = await fetchCompany(companyId, signal);
         setCompany(data);
         syncEditForm(data);
+        if (data.cautiousApplicationCount > 0) {
+          const matches = await fetchCautiousMatches({ companyId: data.id }, signal);
+          setCautiousMatches(matches);
+        } else {
+          setCautiousMatches([]);
+        }
       } catch (error) {
         if (!signal?.aborted) {
           setErrorMessage(error instanceof Error ? error.message : 'Unable to load company details.');
@@ -89,7 +100,7 @@ export function CompanyDetailsPage({
   }, [editing]);
 
   const linkedHrs = useMemo(
-    () => allHrs.filter((hr) => hr.companyId === companyId),
+    () => allHrs.filter((hr) => isHrLinkedToCompany(hr, companyId)),
     [allHrs, companyId]
   );
 
@@ -242,7 +253,12 @@ export function CompanyDetailsPage({
 
       <div className="detail-hero">
         <div>
-          <h1>{company.name}</h1>
+          <div className="caution-inline-row">
+            <h1>{company.name}</h1>
+            {company.cautiousApplicationCount > 0 ? (
+              <CautionBadge count={company.cautiousApplicationCount} />
+            ) : null}
+          </div>
           <p className="detail-sub">
             {company.industry || 'No industry'} • {company.location || 'No location'} •{' '}
             {company.applicationCount}{' '}
@@ -251,6 +267,17 @@ export function CompanyDetailsPage({
           </p>
         </div>
       </div>
+
+      <CautionMatchesBanner
+        heading={
+          cautiousMatches.length === 1
+            ? '1 cautious application recorded for this company'
+            : `${cautiousMatches.length} cautious applications recorded for this company`
+        }
+        description="These flagged applications will warn you whenever you log a new application for this company."
+        matches={cautiousMatches}
+        onNavigate={onNavigate}
+      />
 
       <div className="stripe-grid-cards">
         <article className="grid-panel">
@@ -395,16 +422,24 @@ export function CompanyDetailsPage({
             linkedHrs.map((hr) => (
               <div key={hr.id} className="hr-detail-item">
                 <div>
-                  <button
-                    type="button"
-                    className="role-link-btn"
-                    onClick={() => onNavigate(`/hrs/${hr.id}`)}
-                  >
-                    {hr.fullName}
-                  </button>
+                  <div className="caution-inline-row">
+                    <button
+                      type="button"
+                      className="role-link-btn"
+                      onClick={() => onNavigate(`/hrs/${hr.id}`)}
+                    >
+                      {hr.fullName}
+                    </button>
+                    {hr.cautiousApplicationCount > 0 ? (
+                      <CautionBadge count={hr.cautiousApplicationCount} />
+                    ) : null}
+                  </div>
                   <div className="role-sub">
                     {hr.roleTitle || 'HR Contact'} • {hr.email || 'No email'}
                     {hr.phone ? ` • ${hr.phone}` : ''}
+                    {hr.companyId && hr.companyId !== companyId && hr.companyName
+                      ? ` • Primary: ${hr.companyName}`
+                      : ''}
                   </div>
                 </div>
                 <button

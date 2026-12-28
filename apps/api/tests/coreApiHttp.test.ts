@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {
+  CautiousApplicationMatchDto,
   CompanyDto,
   CompanyWebsiteDto,
   CreateCompanyInput,
@@ -103,6 +104,28 @@ function createHttpPhase4Harness() {
     deleteById: async () => {}
   };
 
+  const refreshCounts = () => {
+    for (const comp of companiesList) {
+      comp.cautiousApplicationCount = Array.from(jobsMap.values()).filter(
+        (j) => j.company.id === comp.id && j.cautionedAt !== null
+      ).length;
+    }
+    for (const hr of hrsList) {
+      hr.cautiousApplicationCount = Array.from(jobsMap.values()).filter(
+        (j) => j.cautionedAt !== null && j.hrContacts.some((linked) => linked.id === hr.id)
+      ).length;
+    }
+    for (const job of jobsMap.values()) {
+      job.company.cautiousApplicationCount =
+        companiesList.find((c) => c.id === job.company.id)?.cautiousApplicationCount ?? 0;
+      job.hrContacts = job.hrContacts.map((hr) => ({
+        ...hr,
+        cautiousApplicationCount:
+          hrsList.find((item) => item.id === hr.id)?.cautiousApplicationCount ?? 0
+      }));
+    }
+  };
+
   const companies: CompanyRepository = {
     listByUser: async (_uid, filters) =>
       companiesList.filter((c) => {
@@ -142,6 +165,7 @@ function createHttpPhase4Harness() {
         websites: website,
         hrCount: 0,
         applicationCount: 0,
+        cautiousApplicationCount: 0,
         archivedAt: null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
@@ -231,6 +255,7 @@ function createHttpPhase4Harness() {
         roleTitle: input.roleTitle ?? null,
         notes: input.notes ?? null,
         applicationCount: 0,
+        cautiousApplicationCount: 0,
         archivedAt: null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
@@ -328,6 +353,12 @@ function createHttpPhase4Harness() {
         if (filters?.status !== undefined && j.status !== filters.status) {
           continue;
         }
+        if (filters?.cautious === true && j.cautionedAt === null) {
+          continue;
+        }
+        if (filters?.cautious === false && j.cautionedAt !== null) {
+          continue;
+        }
         list.push({
           id: j.id,
           jobTitle: j.jobTitle,
@@ -351,6 +382,8 @@ function createHttpPhase4Harness() {
           resumeId: j.resume?.id ?? null,
           resumeTitle: j.resume?.title ?? null,
           resumeDriveUrl: j.resume?.driveUrl ?? null,
+          cautionedAt: j.cautionedAt,
+          cautionReason: j.cautionReason,
           archivedAt: j.archivedAt,
           createdAt: j.createdAt,
           updatedAt: j.updatedAt
@@ -361,6 +394,45 @@ function createHttpPhase4Harness() {
     listPageByUser: async (_uid, filters, pagination) =>
       paginateArray(await jobs.listByUser(_uid, filters), pagination),
     findDetailById: async (_uid, id) => jobsMap.get(id) ?? null,
+    findCautiousMatches: async (_uid, params) => {
+      const hrSet = new Set(params.hrIds ?? []);
+      const nameLower = params.companyName?.trim().toLowerCase();
+      const matches: CautiousApplicationMatchDto[] = [];
+      for (const j of jobsMap.values()) {
+        if (!j.cautionedAt) {
+          continue;
+        }
+        const matchedCompany =
+          (params.companyId !== undefined && j.company.id === params.companyId) ||
+          (nameLower !== undefined && j.company.name.trim().toLowerCase() === nameLower);
+        const matchedHrIds = j.hrContacts
+          .filter((h) => hrSet.has(h.id))
+          .map((h) => h.id);
+        if (!matchedCompany && matchedHrIds.length === 0) {
+          continue;
+        }
+        matches.push({
+          id: j.id,
+          jobTitle: j.jobTitle,
+          companyId: j.company.id,
+          companyName: j.company.name,
+          status: j.status,
+          appliedAt: j.appliedAt,
+          cautionedAt: j.cautionedAt,
+          cautionReason: j.cautionReason,
+          archivedAt: j.archivedAt,
+          matchedCompany,
+          matchedHrIds,
+          hrContacts: j.hrContacts.map((h) => ({
+            id: h.id,
+            fullName: h.fullName,
+            roleTitle: h.roleTitle,
+            email: h.email
+          }))
+        });
+      }
+      return matches;
+    },
     createAtomic: async (_uid, input: CreateJobApplicationInput) => {
       const comp = input.newCompany
         ? await companies.create(user.id, input.newCompany)
@@ -397,7 +469,8 @@ function createHttpPhase4Harness() {
           industry: comp.industry,
           location: comp.location,
           notes: comp.notes,
-          websites: comp.websites
+          websites: comp.websites,
+          cautiousApplicationCount: comp.cautiousApplicationCount
         },
         selectedWebsite: site,
         hrContacts,
@@ -419,6 +492,8 @@ function createHttpPhase4Harness() {
               }
             ]
           : [],
+        cautionedAt: null,
+        cautionReason: null,
         archivedAt: null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
@@ -456,6 +531,14 @@ function createHttpPhase4Harness() {
       if (!job) return null;
       if (input.jobTitle !== undefined) job.jobTitle = input.jobTitle;
       if (input.notes !== undefined) job.notes = input.notes;
+      return job;
+    },
+    setCaution: async (_uid, id, cautious, reason) => {
+      const job = jobsMap.get(id);
+      if (!job) return null;
+      job.cautionedAt = cautious ? (job.cautionedAt ?? new Date().toISOString()) : null;
+      job.cautionReason = cautious ? reason : null;
+      refreshCounts();
       return job;
     },
     setArchived: async (_uid, id, archived) => {
@@ -934,6 +1017,107 @@ test('Phase 4 HTTP endpoints require authentication and support full Drive + Job
     assert.equal(restoreResumeRes.status, 200);
     const restoredResume = (await restoreResumeRes.json()) as ResumeDto;
     assert.equal(restoredResume.archivedAt, null);
+
+    const invalidCautionRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}/caution`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ cautious: 'yes' })
+    });
+    assert.equal(invalidCautionRes.status, 400);
+
+    const markCautionRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}/caution`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ cautious: true, reason: 'Unpaid test task and hostile call.' })
+    });
+    assert.equal(markCautionRes.status, 200);
+    const cautionedJob = (await markCautionRes.json()) as JobApplicationDetailDto;
+    assert.ok(cautionedJob.cautionedAt);
+    assert.equal(cautionedJob.cautionReason, 'Unpaid test task and hostile call.');
+    assert.equal(cautionedJob.company.cautiousApplicationCount, 1);
+
+    const cautiousListRes = await fetch(`${baseUrl}/api/jobs?cautious=true`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(cautiousListRes.status, 200);
+    const cautiousList = (await cautiousListRes.json()) as JobApplicationListItemDto[];
+    assert.equal(cautiousList.length, 1);
+    assert.equal(cautiousList[0]?.cautionReason, 'Unpaid test task and hostile call.');
+
+    const clearFilterRes = await fetch(`${baseUrl}/api/jobs?cautious=false`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(clearFilterRes.status, 200);
+    assert.equal(((await clearFilterRes.json()) as JobApplicationListItemDto[]).length, 0);
+
+    const companyAfterCaution = (await (
+      await fetch(`${baseUrl}/api/companies/${createdJob.company.id}`, {
+        headers: { Cookie: cookie }
+      })
+    ).json()) as CompanyDto;
+    assert.equal(companyAfterCaution.cautiousApplicationCount, 1);
+
+    const hrAfterCaution = (await (
+      await fetch(`${baseUrl}/api/hrs/${firstHrId}`, {
+        headers: { Cookie: cookie }
+      })
+    ).json()) as HrContactDto;
+    assert.equal(hrAfterCaution.cautiousApplicationCount, 1);
+
+    const archiveCautiousRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}/archive`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ archived: true })
+    });
+    assert.equal(archiveCautiousRes.status, 200);
+
+    const nameMatchesRes = await fetch(`${baseUrl}/api/jobs/cautions?companyName=%20stripe%20`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(nameMatchesRes.status, 200);
+    const nameMatches = (await nameMatchesRes.json()) as CautiousApplicationMatchDto[];
+    assert.equal(nameMatches.length, 1);
+    assert.equal(nameMatches[0]?.matchedCompany, true);
+    assert.ok(nameMatches[0]?.archivedAt);
+
+    const hrMatchesRes = await fetch(`${baseUrl}/api/jobs/cautions?hrIds=${firstHrId}`, {
+      headers: { Cookie: cookie }
+    });
+    assert.equal(hrMatchesRes.status, 200);
+    const hrMatches = (await hrMatchesRes.json()) as CautiousApplicationMatchDto[];
+    assert.equal(hrMatches.length, 1);
+    assert.equal(hrMatches[0]?.matchedCompany, false);
+    assert.deepEqual(hrMatches[0]?.matchedHrIds, [firstHrId]);
+
+    const clearCautionRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}/caution`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ cautious: false })
+    });
+    assert.equal(clearCautionRes.status, 200);
+    const clearedJob = (await clearCautionRes.json()) as JobApplicationDetailDto;
+    assert.equal(clearedJob.cautionedAt, null);
+    assert.equal(clearedJob.cautionReason, null);
+    assert.equal(clearedJob.company.cautiousApplicationCount, 0);
+
+    const matchesAfterClearRes = await fetch(
+      `${baseUrl}/api/jobs/cautions?companyId=${createdJob.company.id}`,
+      { headers: { Cookie: cookie } }
+    );
+    assert.equal(matchesAfterClearRes.status, 200);
+    assert.deepEqual(await matchesAfterClearRes.json(), []);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
