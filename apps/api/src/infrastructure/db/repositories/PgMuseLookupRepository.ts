@@ -1,7 +1,4 @@
 import {
-  APPLICATION_STATUSES,
-  WEBSITE_LABELS,
-  WORK_MODES,
   type ApplicationStatus,
   type CautiousApplicationMatchDto,
   type HrCompanyLinkDto,
@@ -15,6 +12,7 @@ import {
   type MuseLookupResumeDto
 } from '@jobboard/shared';
 import type { Pool } from 'pg';
+import { MUSE_SCHEMA_HINTS } from '../../../application/useCases/muse/MuseUseCases.js';
 import type {
   MuseLookupFilters,
   MuseLookupRepository
@@ -639,13 +637,7 @@ function emptyResult(): MuseLookupResultDto {
     existingJobs: [],
     existingDrafts: [],
     cautiousMatches: [],
-    schemaHints: {
-      statuses: APPLICATION_STATUSES,
-      workModes: WORK_MODES,
-      websiteLabels: WEBSITE_LABELS,
-      defaultDraftStatus: 'SAVED',
-      companyRule: 'Provide either companyId or newCompany, never both.'
-    }
+    schemaHints: MUSE_SCHEMA_HINTS
   };
 }
 

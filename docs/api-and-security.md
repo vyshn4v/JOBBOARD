@@ -23,7 +23,7 @@
 - `GET /api/auth/google`, `GET /api/auth/google/callback`, `GET /api/auth/me`, `POST /api/auth/logout`.
 - `GET /api/drive/folder`, `POST /api/drive/folder`.
 - `GET /api/jobs`, `GET /api/jobs/:id`, `POST /api/jobs`, `PATCH /api/jobs/:id`, `PATCH /api/jobs/:id/draft`, `POST /api/jobs/:id/promote`, `PATCH /api/jobs/:id/status`, `DELETE /api/jobs/:id`.
-- `GET /api/muse/lookup`, `GET /api/muse/drafts`, `GET /api/muse/drafts/:id`, `POST /api/muse/drafts`, `PATCH /api/muse/drafts/:id` (accepts scoped `MUSE_API_KEY` via `X-API-Key` or `Authorization: Bearer`, timing-safe SHA-256 verification, strictly sandboxed to `/api/muse/*`; browser session cookies also work on `/api/muse/*`, while `MUSE_API_KEY` is rejected everywhere else).
+- `GET /api/muse/lookup`, `GET /api/muse/drafts`, `GET /api/muse/drafts/:id`, `POST /api/muse/drafts`, `PATCH /api/muse/drafts/:id`, `GET /api/muse/locations/match`, `GET /api/muse/locations/countries`, `GET /api/muse/locations/countries/:countryIso2/states`, `GET /api/muse/locations/countries/:countryIso2/states/:stateIso2/cities` (accepts scoped `MUSE_API_KEY` via `X-API-Key` or `Authorization: Bearer`, timing-safe SHA-256 verification, strictly sandboxed to `/api/muse/*`; browser session cookies also work on `/api/muse/*`, while `MUSE_API_KEY` is rejected everywhere else). See [Muse API Integration Guide](muse-api.md) for the complete field-by-field contract and location matching workflow.
 - `GET /api/companies`, `GET /api/companies/:id`, `POST /api/companies`, `PATCH /api/companies/:id`.
 - `GET /api/websites`, `POST /api/companies/:id/websites`, `DELETE /api/websites/:id`.
 - `GET /api/hrs`, `POST /api/hrs`, `PATCH /api/hrs/:id`, `DELETE /api/hrs/:id`.

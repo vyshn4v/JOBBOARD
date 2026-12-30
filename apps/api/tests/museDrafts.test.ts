@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  APPLICATION_STATUSES,
-  WEBSITE_LABELS,
-  WORK_MODES,
   type ApplicationStatus,
   type CompanyDto,
   type CreateJobApplicationInput,
   type HrContactDto,
   type JobApplicationDetailDto,
   type JobApplicationListItemDto,
+  type LocationCityDto,
+  type LocationCountryDto,
+  type LocationStateDto,
+  type MuseLocationMatchResultDto,
   type MuseLookupResultDto,
   type PaginatedResponseDto,
   type PaginationParams,
@@ -24,6 +25,7 @@ import {
   PromoteDraftJobApplicationUseCase,
   UpdateDraftJobApplicationUseCase
 } from '../src/application/useCases/jobs/JobApplicationUseCases.js';
+import { MUSE_SCHEMA_HINTS } from '../src/application/useCases/muse/MuseUseCases.js';
 import { CreateResumeUseCase } from '../src/application/useCases/resumes/ResumeUseCases.js';
 import { ResolveGoogleAccessTokenUseCase } from '../src/application/useCases/auth/ResolveGoogleAccessTokenUseCase.js';
 import type { AuthSession } from '../src/domain/entities/AuthSession.js';
@@ -46,6 +48,7 @@ import type { WebsiteRepository } from '../src/domain/repositories/WebsiteReposi
 import type { CachePort } from '../src/domain/services/CachePort.js';
 import type { DriveStoragePort } from '../src/domain/services/DriveStoragePort.js';
 import type { GoogleOAuthPort } from '../src/domain/services/GoogleOAuthPort.js';
+import type { LocationCatalogPort } from '../src/domain/services/LocationCatalogPort.js';
 import type { AppEnv } from '../src/infrastructure/config/env.js';
 import { PgCompanyRepository } from '../src/infrastructure/db/repositories/PgCompanyRepository.js';
 import { PgHrRepository } from '../src/infrastructure/db/repositories/PgHrRepository.js';
@@ -539,15 +542,43 @@ function createMuseTestHarness(museApiKey = 'muse-secret-test-key-64-bytes-long-
             matchedBy: ['externalRef']
           })),
         cautiousMatches: [],
-        schemaHints: {
-          statuses: APPLICATION_STATUSES,
-          workModes: WORK_MODES,
-          websiteLabels: WEBSITE_LABELS,
-          defaultDraftStatus: 'SAVED',
-          companyRule: 'Provide either companyId or newCompany, never both.'
-        }
+        schemaHints: MUSE_SCHEMA_HINTS
       };
     }
+  };
+
+  const countriesData: LocationCountryDto[] = [
+    { name: 'India', iso2: 'IN' },
+    { name: 'United States', iso2: 'US' },
+    { name: 'United Kingdom', iso2: 'GB' }
+  ];
+  const statesByCountry: Record<string, LocationStateDto[]> = {
+    IN: [
+      { name: 'Maharashtra', iso2: 'MH' },
+      { name: 'Karnataka', iso2: 'KA' },
+      { name: 'Delhi', iso2: 'DL' }
+    ],
+    US: [
+      { name: 'California', iso2: 'CA' },
+      { name: 'Texas', iso2: 'TX' },
+      { name: 'New York', iso2: 'NY' }
+    ],
+    GB: [{ name: 'England', iso2: 'ENG' }]
+  };
+  const citiesByState: Record<string, LocationCityDto[]> = {
+    'IN:MH': [{ name: 'Mumbai' }, { name: 'Navi Mumbai' }, { name: 'Pune' }],
+    'IN:KA': [{ name: 'Bengaluru' }, { name: 'Mysuru' }],
+    'IN:DL': [{ name: 'New Delhi' }],
+    'US:CA': [{ name: 'San Francisco' }, { name: 'Los Angeles' }],
+    'US:TX': [{ name: 'Austin' }],
+    'US:NY': [{ name: 'New York' }],
+    'GB:ENG': [{ name: 'London' }]
+  };
+  const locationCatalog: LocationCatalogPort = {
+    listCountries: async () => countriesData,
+    listStates: async (countryIso2) => statesByCountry[countryIso2.toUpperCase()] ?? [],
+    listCities: async (countryIso2, stateIso2) =>
+      citiesByState[`${countryIso2.toUpperCase()}:${stateIso2.toUpperCase()}`] ?? []
   };
 
   const googleOAuth: GoogleOAuthPort = {
@@ -592,7 +623,8 @@ function createMuseTestHarness(museApiKey = 'muse-secret-test-key-64-bytes-long-
     jobs,
     museLookup,
     googleOAuth,
-    driveStorage
+    driveStorage,
+    locationCatalog
   });
 
   const sessionCookie = `jobboard_sid=${encodeURIComponent(signer.sign(session.id))}`;
@@ -652,6 +684,16 @@ test('Muse API auth is strictly scoped to /api/muse/* and supports X-API-Key and
     const lookupBody = (await xApiKeyLookup.json()) as MuseLookupResultDto;
     assert.equal(lookupBody.companies[0]?.name, 'Stripe');
     assert.equal(lookupBody.schemaHints.defaultDraftStatus, 'SAVED');
+    assert.equal(lookupBody.schemaHints.locationFormat, 'City, State, Country (or Remote)');
+    assert.equal(
+      lookupBody.schemaHints.companyLocationMeaning,
+      'Company headquarters (HQ) location, not the job posting location.'
+    );
+    assert.equal(
+      lookupBody.schemaHints.jobLocationMeaning,
+      'Location listed in the job posting (or Remote).'
+    );
+    assert.equal(lookupBody.schemaHints.locationEndpoints.match, '/api/muse/locations/match');
     assert.equal(harness.getLastLookupFilters()?.websiteHost, 'careers.stripe.com');
     assert.equal(harness.getLastLookupFilters()?.limit, 10);
 
@@ -997,4 +1039,122 @@ test('Use cases validate UpdateDraft inputs and invalidate cache scopes', async 
       ),
     (err: unknown) => err instanceof DomainError && err.code === 'VALIDATION'
   );
+});
+
+test('Muse location endpoints enforce auth scoping, search ranking, and canonical matching', async () => {
+  const harness = createMuseTestHarness();
+  await new Promise<void>((resolve) => harness.server.listen(0, resolve));
+  const address = harness.server.address();
+  const baseUrl = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+  const headers = { 'X-API-Key': harness.museApiKey };
+
+  try {
+    const blockedCountries = await fetch(`${baseUrl}/api/locations/countries`, { headers });
+    assert.equal(blockedCountries.status, 401);
+
+    const countriesRes = await fetch(`${baseUrl}/api/muse/locations/countries?q=ind`, { headers });
+    assert.equal(countriesRes.status, 200);
+    const countries = (await countriesRes.json()) as LocationCountryDto[];
+    assert.deepEqual(countries, [{ name: 'India', iso2: 'IN' }]);
+
+    const badLimit = await fetch(`${baseUrl}/api/muse/locations/countries?limit=999`, { headers });
+    assert.equal(badLimit.status, 400);
+
+    const statesRes = await fetch(`${baseUrl}/api/muse/locations/countries/IN/states?q=mah`, {
+      headers
+    });
+    assert.equal(statesRes.status, 200);
+    const states = (await statesRes.json()) as LocationStateDto[];
+    assert.deepEqual(states, [{ name: 'Maharashtra', iso2: 'MH' }]);
+
+    const citiesRes = await fetch(
+      `${baseUrl}/api/muse/locations/countries/IN/states/MH/cities?q=mum`,
+      { headers }
+    );
+    assert.equal(citiesRes.status, 200);
+    const cities = (await citiesRes.json()) as LocationCityDto[];
+    assert.deepEqual(cities, [{ name: 'Mumbai' }, { name: 'Navi Mumbai' }]);
+
+    const bengaluruRes = await fetch(
+      `${baseUrl}/api/muse/locations/countries/IN/states/KA/cities?q=bengal`,
+      { headers }
+    );
+    assert.equal(bengaluruRes.status, 200);
+    const bengaluru = (await bengaluruRes.json()) as LocationCityDto[];
+    assert.deepEqual(bengaluru, [{ name: 'Bengaluru' }]);
+
+    const remoteRes = await fetch(`${baseUrl}/api/muse/locations/match?q=Remote`, { headers });
+    assert.equal(remoteRes.status, 200);
+    const remote = (await remoteRes.json()) as MuseLocationMatchResultDto;
+    assert.equal(remote.needsCountry, false);
+    assert.equal(remote.needsState, false);
+    assert.equal(remote.matches[0]?.formatted, 'Remote');
+    assert.equal(remote.matches[0]?.exactMatch, true);
+
+    const oneShotRes = await fetch(
+      `${baseUrl}/api/muse/locations/match?city=mumbai&state=maharashtra&country=india`,
+      { headers }
+    );
+    assert.equal(oneShotRes.status, 200);
+    const oneShot = (await oneShotRes.json()) as MuseLocationMatchResultDto;
+    assert.equal(oneShot.needsCountry, false);
+    assert.equal(oneShot.needsState, false);
+    assert.equal(oneShot.matches[0]?.formatted, 'Mumbai, Maharashtra, India');
+    assert.equal(oneShot.matches[0]?.exactMatch, true);
+    assert.equal(oneShot.matches[1]?.formatted, 'Navi Mumbai, Maharashtra, India');
+    assert.equal(oneShot.matches[1]?.exactMatch, false);
+
+    const fullQueryRes = await fetch(
+      `${baseUrl}/api/muse/locations/match?q=${encodeURIComponent('Mumbai, Maharashtra, India')}`,
+      { headers }
+    );
+    assert.equal(fullQueryRes.status, 200);
+    const fullQuery = (await fullQueryRes.json()) as MuseLocationMatchResultDto;
+    assert.equal(fullQuery.matches[0]?.formatted, 'Mumbai, Maharashtra, India');
+    assert.equal(fullQuery.matches[0]?.exactMatch, true);
+
+    const needsStateRes = await fetch(
+      `${baseUrl}/api/muse/locations/match?city=mumbai&country=IN`,
+      { headers }
+    );
+    assert.equal(needsStateRes.status, 200);
+    const needsState = (await needsStateRes.json()) as MuseLocationMatchResultDto;
+    assert.equal(needsState.needsCountry, false);
+    assert.equal(needsState.needsState, true);
+    assert.equal(needsState.matches.length, 0);
+    assert.equal(needsState.stateOptions?.length, 3);
+
+    const needsCountryRes = await fetch(`${baseUrl}/api/muse/locations/match?q=mumbai`, { headers });
+    assert.equal(needsCountryRes.status, 200);
+    const needsCountry = (await needsCountryRes.json()) as MuseLocationMatchResultDto;
+    assert.equal(needsCountry.needsCountry, true);
+    assert.equal(needsCountry.needsState, false);
+    assert.equal(needsCountry.matches.length, 0);
+    assert.ok(needsCountry.hint);
+
+    const stateOnlyRes = await fetch(
+      `${baseUrl}/api/muse/locations/match?q=${encodeURIComponent('Karnataka, India')}`,
+      { headers }
+    );
+    assert.equal(stateOnlyRes.status, 200);
+    const stateOnly = (await stateOnlyRes.json()) as MuseLocationMatchResultDto;
+    assert.equal(stateOnly.needsCountry, false);
+    assert.equal(stateOnly.needsState, false);
+    assert.equal(stateOnly.matches[0]?.formatted, 'Karnataka, India');
+    assert.equal(stateOnly.matches[0]?.exactMatch, true);
+
+    const aliasMissRes = await fetch(
+      `${baseUrl}/api/muse/locations/match?city=Bangalore&state=Karnataka&country=India`,
+      { headers }
+    );
+    assert.equal(aliasMissRes.status, 200);
+    const aliasMiss = (await aliasMissRes.json()) as MuseLocationMatchResultDto;
+    assert.equal(aliasMiss.matches.length, 0);
+    assert.match(aliasMiss.hint ?? '', /Bengaluru/);
+
+    const emptyRes = await fetch(`${baseUrl}/api/muse/locations/match?q=`, { headers });
+    assert.equal(emptyRes.status, 400);
+  } finally {
+    harness.server.close();
+  }
 });

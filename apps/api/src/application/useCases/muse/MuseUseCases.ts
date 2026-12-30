@@ -18,12 +18,21 @@ const DEFAULT_LOOKUP_LIMIT = 20;
 const MAX_LOOKUP_LIMIT = 50;
 const POSITIVE_INT_PATTERN = /^\d+$/;
 
-const SCHEMA_HINTS: MuseLookupSchemaHintsDto = {
+export const MUSE_SCHEMA_HINTS: MuseLookupSchemaHintsDto = {
   statuses: APPLICATION_STATUSES,
   workModes: WORK_MODES,
   websiteLabels: WEBSITE_LABELS,
   defaultDraftStatus: 'SAVED',
-  companyRule: 'Provide either companyId or newCompany, never both.'
+  companyRule: 'Provide either companyId or newCompany, never both.',
+  locationFormat: 'City, State, Country (or Remote)',
+  companyLocationMeaning: 'Company headquarters (HQ) location, not the job posting location.',
+  jobLocationMeaning: 'Location listed in the job posting (or Remote).',
+  locationEndpoints: {
+    match: '/api/muse/locations/match',
+    countries: '/api/muse/locations/countries',
+    states: '/api/muse/locations/countries/:countryIso2/states',
+    cities: '/api/muse/locations/countries/:countryIso2/states/:stateIso2/cities'
+  }
 };
 
 function parseLookupLimit(rawLimit: string | undefined): number {
@@ -130,7 +139,7 @@ export class MuseLookupUseCase {
     const result = await this.lookupRepo.lookup(userId, filters);
     return {
       ...result,
-      schemaHints: SCHEMA_HINTS
+      schemaHints: MUSE_SCHEMA_HINTS
     };
   }
 }

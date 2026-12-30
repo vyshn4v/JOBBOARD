@@ -8,6 +8,12 @@ import type {
   UpdateDraftJobApplicationUseCase
 } from '../../../application/useCases/jobs/JobApplicationUseCases.js';
 import type {
+  MatchMuseLocationUseCase,
+  SearchMuseCitiesUseCase,
+  SearchMuseCountriesUseCase,
+  SearchMuseStatesUseCase
+} from '../../../application/useCases/muse/MuseLocationUseCases.js';
+import type {
   GetMuseDraftDetailUseCase,
   MuseLookupUseCase
 } from '../../../application/useCases/muse/MuseUseCases.js';
@@ -21,6 +27,10 @@ export interface MuseControllerDependencies {
   getDraftDetail: GetMuseDraftDetailUseCase;
   createJob: CreateJobApplicationUseCase;
   updateDraft: UpdateDraftJobApplicationUseCase;
+  matchLocation: MatchMuseLocationUseCase;
+  searchCountries: SearchMuseCountriesUseCase;
+  searchStates: SearchMuseStatesUseCase;
+  searchCities: SearchMuseCitiesUseCase;
 }
 
 export interface MuseController {
@@ -29,6 +39,10 @@ export interface MuseController {
   getDraft: RouteHandler;
   createDraft: RouteHandler;
   updateDraft: RouteHandler;
+  matchLocation: RouteHandler;
+  listCountries: RouteHandler;
+  listStates: RouteHandler;
+  listCities: RouteHandler;
 }
 
 export function createMuseController(deps: MuseControllerDependencies): MuseController {
@@ -91,6 +105,48 @@ export function createMuseController(deps: MuseControllerDependencies): MuseCont
         allowDriveVerification: auth.authMethod !== 'muse_api_key'
       });
       sendJson(ctx.res, 200, updated);
+    },
+
+    async matchLocation(ctx) {
+      requireAuthContext(ctx);
+      const result = await deps.matchLocation.execute({
+        q: ctx.url.searchParams.get('q') ?? undefined,
+        city: ctx.url.searchParams.get('city') ?? undefined,
+        state: ctx.url.searchParams.get('state') ?? undefined,
+        country: ctx.url.searchParams.get('country') ?? undefined,
+        limit: ctx.url.searchParams.get('limit') ?? undefined
+      });
+      sendJson(ctx.res, 200, result);
+    },
+
+    async listCountries(ctx) {
+      requireAuthContext(ctx);
+      const countries = await deps.searchCountries.execute({
+        query: ctx.url.searchParams.get('q') ?? undefined,
+        limit: ctx.url.searchParams.get('limit') ?? undefined
+      });
+      sendJson(ctx.res, 200, countries);
+    },
+
+    async listStates(ctx) {
+      requireAuthContext(ctx);
+      const countryIso2 = requireRouteParam(ctx, 'countryIso2');
+      const states = await deps.searchStates.execute(countryIso2, {
+        query: ctx.url.searchParams.get('q') ?? undefined,
+        limit: ctx.url.searchParams.get('limit') ?? undefined
+      });
+      sendJson(ctx.res, 200, states);
+    },
+
+    async listCities(ctx) {
+      requireAuthContext(ctx);
+      const countryIso2 = requireRouteParam(ctx, 'countryIso2');
+      const stateIso2 = requireRouteParam(ctx, 'stateIso2');
+      const cities = await deps.searchCities.execute(countryIso2, stateIso2, {
+        query: ctx.url.searchParams.get('q') ?? undefined,
+        limit: ctx.url.searchParams.get('limit') ?? undefined
+      });
+      sendJson(ctx.res, 200, cities);
     }
   };
 }

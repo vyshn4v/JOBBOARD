@@ -37,6 +37,12 @@ import {
   UpdateJobStatusUseCase
 } from '../../application/useCases/jobs/JobApplicationUseCases.js';
 import {
+  MatchMuseLocationUseCase,
+  SearchMuseCitiesUseCase,
+  SearchMuseCountriesUseCase,
+  SearchMuseStatesUseCase
+} from '../../application/useCases/muse/MuseLocationUseCases.js';
+import {
   GetMuseDraftDetailUseCase,
   MuseLookupUseCase
 } from '../../application/useCases/muse/MuseUseCases.js';
@@ -351,12 +357,24 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     setJobArchive: new SetJobArchiveUseCase(jobs, cache)
   });
 
+  const listCountriesUseCase = new ListCountriesUseCase(locationCatalog, cache);
+  const listStatesUseCase = new ListStatesUseCase(locationCatalog, cache);
+  const listCitiesUseCase = new ListCitiesUseCase(locationCatalog, cache);
+
   const museController = createMuseController({
     lookup: new MuseLookupUseCase(museLookupRepo),
     listJobs: listJobsUseCase,
     getDraftDetail: new GetMuseDraftDetailUseCase(jobs),
     createJob: createJobUseCase,
-    updateDraft: updateDraftUseCase
+    updateDraft: updateDraftUseCase,
+    matchLocation: new MatchMuseLocationUseCase(
+      listCountriesUseCase,
+      listStatesUseCase,
+      listCitiesUseCase
+    ),
+    searchCountries: new SearchMuseCountriesUseCase(listCountriesUseCase),
+    searchStates: new SearchMuseStatesUseCase(listStatesUseCase),
+    searchCities: new SearchMuseCitiesUseCase(listCitiesUseCase)
   });
 
   const driveController = createDriveController(ensureDriveFolder);
@@ -381,9 +399,9 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   });
 
   const locationController = createLocationController({
-    listCountries: new ListCountriesUseCase(locationCatalog, cache),
-    listStates: new ListStatesUseCase(locationCatalog, cache),
-    listCities: new ListCitiesUseCase(locationCatalog, cache)
+    listCountries: listCountriesUseCase,
+    listStates: listStatesUseCase,
+    listCities: listCitiesUseCase
   });
 
   const leetcodeController = createLeetCodeController({
@@ -523,6 +541,26 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   router.register('GET', '/api/muse/drafts/:id', requireMuseAuth(museController.getDraft));
   router.register('POST', '/api/muse/drafts', requireMuseAuth(museController.createDraft));
   router.register('PATCH', '/api/muse/drafts/:id', requireMuseAuth(museController.updateDraft));
+  router.register(
+    'GET',
+    '/api/muse/locations/match',
+    requireMuseAuth(museController.matchLocation)
+  );
+  router.register(
+    'GET',
+    '/api/muse/locations/countries',
+    requireMuseAuth(museController.listCountries)
+  );
+  router.register(
+    'GET',
+    '/api/muse/locations/countries/:countryIso2/states',
+    requireMuseAuth(museController.listStates)
+  );
+  router.register(
+    'GET',
+    '/api/muse/locations/countries/:countryIso2/states/:stateIso2/cities',
+    requireMuseAuth(museController.listCities)
+  );
 
   router.register('GET', '/api/locations/countries', requireAuth(locationController.listCountries));
   router.register(

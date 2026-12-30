@@ -89,12 +89,23 @@ export interface MuseLookupDraftMatchDto {
   matchedBy: string[];
 }
 
+export interface MuseLookupLocationEndpointsDto {
+  match: string;
+  countries: string;
+  states: string;
+  cities: string;
+}
+
 export interface MuseLookupSchemaHintsDto {
   statuses: readonly ApplicationStatus[];
   workModes: readonly WorkMode[];
   websiteLabels: readonly WebsiteLabel[];
   defaultDraftStatus: ApplicationStatus;
   companyRule: string;
+  locationFormat: string;
+  companyLocationMeaning: string;
+  jobLocationMeaning: string;
+  locationEndpoints: MuseLookupLocationEndpointsDto;
 }
 
 export interface MuseLookupResultDto {
@@ -105,4 +116,29 @@ export interface MuseLookupResultDto {
   existingDrafts: MuseLookupDraftMatchDto[];
   cautiousMatches: CautiousApplicationMatchDto[];
   schemaHints: MuseLookupSchemaHintsDto;
+}
+
+export interface MuseLocationMatchDto {
+  city: string | null;
+  state: string | null;
+  stateIso2: string | null;
+  country: string | null;
+  countryIso2: string | null;
+  formatted: string;
+  exactMatch: boolean;
+}
+
+export interface MuseLocationMatchResultDto {
+  query: {
+    q: string | null;
+    city: string | null;
+    state: string | null;
+    country: string | null;
+  };
+  matches: MuseLocationMatchDto[];
+  needsCountry: boolean;
+  needsState: boolean;
+  countryOptions?: Array<{ name: string; iso2: string }>;
+  stateOptions?: Array<{ name: string; iso2: string }>;
+  hint: string | null;
 }
