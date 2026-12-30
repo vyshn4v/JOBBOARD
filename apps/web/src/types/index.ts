@@ -5,6 +5,7 @@ export type AppRoute =
   | { view: 'applications' }
   | { view: 'drafts' }
   | { view: 'draftDetails'; jobId: string }
+  | { view: 'draftEdit'; jobId: string }
   | { view: 'archive' }
   | { view: 'log' }
   | { view: 'details'; jobId: string }

@@ -390,14 +390,26 @@ export function DraftsPage({ companies, onNavigate }: DraftsPageProps) {
                     </td>
                     <td className="tabular-cell">{formatDateOnly(draft.updatedAt)}</td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn-link"
-                        aria-label={`Review and promote draft ${draft.jobTitle} at ${draft.companyName}`}
-                        onClick={() => onNavigate(`/drafts/${draft.id}`)}
-                      >
-                        Review &amp; promote <span aria-hidden="true">›</span>
-                      </button>
+                      <div className="action-cell-group">
+                        <button
+                          type="button"
+                          className="btn-link"
+                          aria-label={`View ${draft.jobTitle} at ${draft.companyName}`}
+                          onClick={() => onNavigate(`/drafts/${draft.id}`)}
+                        >
+                          View <span aria-hidden="true">›</span>
+                        </button>
+                        {draft.archivedAt === null ? (
+                          <button
+                            type="button"
+                            className="btn-link"
+                            aria-label={`Edit ${draft.jobTitle} at ${draft.companyName}`}
+                            onClick={() => onNavigate(`/drafts/${draft.id}/edit`)}
+                          >
+                            Edit
+                          </button>
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
                 );

@@ -16,6 +16,7 @@ import { ArchivePage } from './pages/ArchivePage.js';
 import { CompaniesPage } from './pages/CompaniesPage.js';
 import { CompanyDetailsPage } from './pages/CompanyDetailsPage.js';
 import { DraftDetailsPage } from './pages/DraftDetailsPage.js';
+import { DraftViewPage } from './pages/DraftViewPage.js';
 import { DraftsPage } from './pages/DraftsPage.js';
 import { HrContactsPage } from './pages/HrContactsPage.js';
 import { HrDetailsPage } from './pages/HrDetailsPage.js';
@@ -43,6 +44,13 @@ function parseRouteFromLocation(locationPath: string): AppRoute {
   }
   if (pathname === '/drafts') {
     return { view: 'drafts' };
+  }
+  const draftEditMatch = pathname.match(/^\/drafts\/([^/]+)\/edit$/);
+  if (draftEditMatch?.[1]) {
+    return {
+      view: 'draftEdit',
+      jobId: decodeURIComponent(draftEditMatch[1])
+    };
   }
   const draftMatch = pathname.match(/^\/drafts\/([^/]+)$/);
   if (draftMatch?.[1]) {
@@ -187,6 +195,7 @@ export function App() {
       applications: 'Applications',
       drafts: 'Drafts',
       draftDetails: 'Draft details',
+      draftEdit: 'Edit draft',
       archive: 'Archive',
       log: 'Log application',
       details: 'Application details',
@@ -266,7 +275,7 @@ export function App() {
   const effectiveView =
     route.view === 'login'
       ? 'applications'
-      : route.view === 'draftDetails'
+      : route.view === 'draftDetails' || route.view === 'draftEdit'
         ? 'drafts'
         : route.view;
 
@@ -351,6 +360,13 @@ export function App() {
             onNavigate={navigate}
           />
         ) : route.view === 'draftDetails' ? (
+          <DraftViewPage
+            jobId={route.jobId}
+            onNavigate={navigate}
+            onRefreshAll={refreshSharedData}
+            onNotify={notify}
+          />
+        ) : route.view === 'draftEdit' ? (
           <DraftDetailsPage
             jobId={route.jobId}
             companies={companies}

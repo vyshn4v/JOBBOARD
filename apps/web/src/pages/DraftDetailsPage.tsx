@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import {
   fetchCautiousMatches,
   fetchJobApplicationDetail,
-  promoteDraftJobApplication,
   setJobApplicationArchived,
   updateDraftJobApplication
 } from '../api/jobsApi.js';
@@ -17,7 +16,7 @@ import { ConfirmDialog } from '../components/common/ConfirmDialog.js';
 import { ContactValueListField } from '../components/common/ContactValueListField.js';
 import { HrMultiSelect } from '../components/common/HrMultiSelect.js';
 import { LocationPicker } from '../components/common/LocationPicker.js';
-import { ModalDialog } from '../components/common/ModalDialog.js';
+import { DraftPromoteModal } from '../components/modals/DraftPromoteModal.js';
 import {
   ALLOWED_RESUME_MIME_TYPES,
   APPLICATION_STATUSES,
@@ -58,6 +57,9 @@ export function DraftDetailsPage({
 }: DraftDetailsPageProps) {
   const formRef = useRef<HTMLFormElement | null>(null);
   const errorSummaryRef = useRef<HTMLDivElement | null>(null);
+  const resumeSectionRef = useRef<HTMLFieldSetElement | null>(null);
+  const resumeSelectRef = useRef<HTMLSelectElement | null>(null);
+  const focusedResumeRef = useRef(false);
 
   const [detail, setDetail] = useState<JobApplicationDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -107,12 +109,9 @@ export function DraftDetailsPage({
   const [updatingArchive, setUpdatingArchive] = useState(false);
 
   const [promoteOpen, setPromoteOpen] = useState(false);
-  const [promoteStatus, setPromoteStatus] = useState<ApplicationStatus>('APPLIED');
-  const [promoteAppliedAt, setPromoteAppliedAt] = useState('');
-  const [promoting, setPromoting] = useState(false);
-  const [promoteError, setPromoteError] = useState<string | null>(null);
 
   const [cautiousMatches, setCautiousMatches] = useState<CautiousApplicationMatchDto[]>([]);
+  const [cautionSettled, setCautionSettled] = useState(false);
 
   const syncFromDetail = useCallback((data: JobApplicationDetailDto) => {
     setJobTitle(data.jobTitle);
@@ -146,9 +145,6 @@ export function DraftDetailsPage({
     setUploadPercent(0);
     setUrlResumeTitle('');
     setUrlResumeLink('');
-
-    setPromoteStatus(data.status === 'SAVED' ? 'APPLIED' : data.status);
-    setPromoteAppliedAt(data.appliedAt);
   }, []);
 
   const loadDetail = useCallback(
@@ -187,6 +183,22 @@ export function DraftDetailsPage({
     }
     return attachFormValidationAccessibility(form);
   }, [detail]);
+
+  useEffect(() => {
+    if (!detail?.isDraft || !cautionSettled || focusedResumeRef.current) {
+      return;
+    }
+    const focusParam = new URLSearchParams(window.location.search).get('focus');
+    if (focusParam !== 'resume') {
+      return;
+    }
+    const frame = window.requestAnimationFrame(() => {
+      focusedResumeRef.current = true;
+      resumeSectionRef.current?.scrollIntoView({ behavior: 'auto', block: 'center' });
+      resumeSelectRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [detail, cautionSettled]);
 
   const companyOptions = useMemo(() => {
     if (!detail) {
@@ -264,6 +276,7 @@ export function DraftDetailsPage({
 
     if (!companyIdParam && !companyNameParam && !hrIdsParam) {
       setCautiousMatches([]);
+      setCautionSettled(true);
       return;
     }
 
@@ -282,6 +295,10 @@ export function DraftDetailsPage({
       } catch {
         if (!controller.signal.aborted) {
           setCautiousMatches([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setCautionSettled(true);
         }
       }
     }, companyNameParam ? 180 : 0);
@@ -499,9 +516,8 @@ export function DraftDetailsPage({
 
       const updated = await updateDraftJobApplication(detail.id, payload);
       await onRefreshAll();
-      setDetail(updated);
-      syncFromDetail(updated);
       onNotify(`Saved draft changes for ${updated.jobTitle}.`);
+      onNavigate(`/drafts/${updated.id}`);
     } catch (error) {
       setUploadStage(null);
       setFormError(
@@ -531,31 +547,6 @@ export function DraftDetailsPage({
       );
     } finally {
       setUpdatingArchive(false);
-    }
-  };
-
-  const handleConfirmPromote = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!detail) {
-      return;
-    }
-    setPromoting(true);
-    setPromoteError(null);
-    try {
-      const promoted = await promoteDraftJobApplication(detail.id, {
-        status: promoteStatus,
-        appliedAt: promoteAppliedAt
-      });
-      await onRefreshAll();
-      setPromoteOpen(false);
-      onNotify(`Moved ${promoted.jobTitle} to Applications.`);
-      onNavigate(`/jobs/${promoted.id}`);
-    } catch (error) {
-      setPromoteError(
-        error instanceof Error ? error.message : 'Unable to move draft to Applications.'
-      );
-    } finally {
-      setPromoting(false);
     }
   };
 
@@ -607,16 +598,26 @@ export function DraftDetailsPage({
     <section className="stripe-container narrow-container">
       <div className="breadcrumb-row">
         <a
-          href="/drafts"
+          href={`/drafts/${detail.id}`}
           className="accent-link"
           onClick={(e) => {
             e.preventDefault();
-            onNavigate('/drafts');
+            onNavigate(`/drafts/${detail.id}`);
           }}
         >
-          ‹ Back to drafts
+          ‹ Back to draft
         </a>
         <div className="action-cell-group">
+          <a
+            href="/drafts"
+            className="btn btn-outline btn-sm"
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate('/drafts');
+            }}
+          >
+            All drafts
+          </a>
           {detail.archivedAt ? (
             <button
               type="button"
@@ -648,7 +649,7 @@ export function DraftDetailsPage({
             </span>
           </div>
           <p className="detail-sub">
-            {detail.company.name} • Updated {detail.updatedAt.slice(0, 10)}
+            Editing draft • {detail.company.name} • Updated {detail.updatedAt.slice(0, 10)}
             {detail.externalRef ? ` • Ref ${detail.externalRef}` : ''}
             {detail.archivedAt ? ` • Archived ${detail.archivedAt.slice(0, 10)}` : ''}
           </p>
@@ -678,12 +679,7 @@ export function DraftDetailsPage({
           type="button"
           className="btn btn-stripe"
           disabled={!canPromote}
-          onClick={() => {
-            setPromoteError(null);
-            setPromoteStatus(detail.status === 'SAVED' ? 'APPLIED' : detail.status);
-            setPromoteAppliedAt(detail.appliedAt);
-            setPromoteOpen(true);
-          }}
+          onClick={() => setPromoteOpen(true)}
         >
           Move to Applications ›
         </button>
@@ -1129,7 +1125,12 @@ export function DraftDetailsPage({
           />
         </fieldset>
 
-        <fieldset className="stripe-fieldset" disabled={detail.archivedAt !== null}>
+        <fieldset
+          id="draft-resume-section"
+          ref={resumeSectionRef}
+          className="stripe-fieldset"
+          disabled={detail.archivedAt !== null}
+        >
           <legend>4. Resume (Google Drive — required to move to Applications)</legend>
           <div className="mode-tabs">
             <label className="mode-tab">
@@ -1170,6 +1171,7 @@ export function DraftDetailsPage({
                 <label htmlFor="draft-resume-select">Saved Drive Resumes</label>
                 <select
                   id="draft-resume-select"
+                  ref={resumeSelectRef}
                   name="resumeId"
                   value={selectedResumeId}
                   onChange={(e) => setSelectedResumeId(e.target.value)}
@@ -1274,14 +1276,14 @@ export function DraftDetailsPage({
 
         <div className="form-footer">
           <a
-            href="/drafts"
+            href={`/drafts/${detail.id}`}
             className="btn btn-outline"
             onClick={(e) => {
               e.preventDefault();
-              onNavigate('/drafts');
+              onNavigate(`/drafts/${detail.id}`);
             }}
           >
-            Back to drafts
+            Cancel
           </a>
           <div className="action-cell-group">
             {detail.archivedAt === null ? (
@@ -1293,12 +1295,7 @@ export function DraftDetailsPage({
               type="button"
               className="btn btn-stripe"
               disabled={!canPromote || saving}
-              onClick={() => {
-                setPromoteError(null);
-                setPromoteStatus(detail.status === 'SAVED' ? 'APPLIED' : detail.status);
-                setPromoteAppliedAt(detail.appliedAt);
-                setPromoteOpen(true);
-              }}
+              onClick={() => setPromoteOpen(true)}
             >
               Move to Applications ›
             </button>
@@ -1306,66 +1303,17 @@ export function DraftDetailsPage({
         </div>
       </form>
 
-      <ModalDialog
+      <DraftPromoteModal
         open={promoteOpen}
-        title="Move draft to Applications"
+        detail={detail}
         onClose={() => setPromoteOpen(false)}
-      >
-        <form className="dialog-form" onSubmit={handleConfirmPromote}>
-          <p className="detail-sub">
-            Confirm the initial live status and applied date for{' '}
-            <strong>{detail.jobTitle}</strong> at <strong>{detail.company.name}</strong>.
-          </p>
-          {detail.resume ? (
-            <p className="field-hint">
-              Resume: {detail.resume.title} (v{detail.resume.version} • {detail.resume.fileName})
-            </p>
-          ) : null}
-          {promoteError ? (
-            <div className="alert-error" role="alert">
-              {promoteError}
-            </div>
-          ) : null}
-          <div className="field">
-            <label htmlFor="promote-status-select">Status in Applications</label>
-            <select
-              id="promote-status-select"
-              value={promoteStatus}
-              data-autofocus="true"
-              onChange={(e) => setPromoteStatus(e.target.value as ApplicationStatus)}
-            >
-              {APPLICATION_STATUSES.map((item) => (
-                <option key={item} value={item}>
-                  {item.replaceAll('_', ' ')}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="field">
-            <label htmlFor="promote-applied-date">Applied Date</label>
-            <input
-              id="promote-applied-date"
-              type="date"
-              required
-              value={promoteAppliedAt}
-              onChange={(e) => setPromoteAppliedAt(e.target.value)}
-            />
-          </div>
-          <div className="dialog-actions">
-            <button
-              type="button"
-              className="btn btn-outline"
-              disabled={promoting}
-              onClick={() => setPromoteOpen(false)}
-            >
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-stripe" disabled={promoting}>
-              {promoting ? 'Moving...' : 'Confirm & move ›'}
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
+        onPromoted={async (promoted) => {
+          await onRefreshAll();
+          setPromoteOpen(false);
+          onNotify(`Moved ${promoted.jobTitle} to Applications.`);
+          onNavigate(`/jobs/${promoted.id}`);
+        }}
+      />
 
       <ConfirmDialog
         open={archiveOpen}
