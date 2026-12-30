@@ -25,6 +25,7 @@ import {
   type ResumeDto
 } from '../types/index.js';
 import { attachFormValidationAccessibility } from '../utils/formAccessibility.js';
+import { getHrEmails, getHrPhones } from '../utils/hrContacts.js';
 
 interface ApplicationDetailsPageProps {
   jobId: string;
@@ -358,17 +359,21 @@ export function ApplicationDetailsPage({
     <section className="stripe-container narrow-container">
       <div className="breadcrumb-row">
         <a
-          href={detail.archivedAt ? '/archive' : '/'}
+          href={detail.isDraft ? '/drafts' : detail.archivedAt ? '/archive' : '/'}
           className="accent-link"
           onClick={(e) => {
             e.preventDefault();
-            onNavigate(detail.archivedAt ? '/archive' : '/');
+            onNavigate(detail.isDraft ? '/drafts' : detail.archivedAt ? '/archive' : '/');
           }}
         >
-          {detail.archivedAt ? '‹ Back to archive' : '‹ Back to applications'}
+          {detail.isDraft
+            ? '‹ Back to drafts'
+            : detail.archivedAt
+              ? '‹ Back to archive'
+              : '‹ Back to applications'}
         </a>
         <div className="action-cell-group">
-          {!detail.cautionedAt ? (
+          {!detail.isDraft && !detail.cautionedAt ? (
             <button
               type="button"
               className="btn btn-caution btn-sm"
@@ -398,42 +403,61 @@ export function ApplicationDetailsPage({
         </div>
       </div>
 
+      {detail.isDraft ? (
+        <div className="draft-banner" role="status">
+          <span>
+            <strong>Draft application:</strong> Attach a resume and promote this role from the
+            Drafts section before tracking status or caution flags.
+          </span>
+          <button
+            type="button"
+            className="btn btn-stripe btn-sm"
+            onClick={() => onNavigate(`/drafts/${detail.id}`)}
+          >
+            Open in Drafts ›
+          </button>
+        </div>
+      ) : null}
+
       <div className="detail-hero">
         <div>
           <div className="caution-inline-row">
             <h1>{detail.jobTitle}</h1>
+            {detail.isDraft ? <span className="draft-badge">Draft</span> : null}
             {detail.cautionedAt ? <CautionBadge /> : null}
           </div>
           <p className="detail-sub">
-            {detail.company.name} • Applied {detail.appliedAt}
+            {detail.company.name} • {detail.isDraft ? 'Draft date' : 'Applied'} {detail.appliedAt}
             {detail.archivedAt ? ` • Archived ${detail.archivedAt.slice(0, 10)}` : ''}
           </p>
         </div>
-        <div className="status-editor">
-          <label htmlFor="detail-status-select" className="visually-hidden">
-            Application Status
-          </label>
-          <select
-            id="detail-status-select"
-            className="stripe-select"
-            value={statusDraft}
-            onChange={(e) => setStatusDraft(e.target.value as ApplicationStatus)}
-          >
-            {APPLICATION_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {status.replaceAll('_', ' ')}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="btn btn-stripe"
-            disabled={savingStatus}
-            onClick={handleStatusSave}
-          >
-            {savingStatus ? 'Updating...' : 'Update status ›'}
-          </button>
-        </div>
+        {!detail.isDraft ? (
+          <div className="status-editor">
+            <label htmlFor="detail-status-select" className="visually-hidden">
+              Application Status
+            </label>
+            <select
+              id="detail-status-select"
+              className="stripe-select"
+              value={statusDraft}
+              onChange={(e) => setStatusDraft(e.target.value as ApplicationStatus)}
+            >
+              {APPLICATION_STATUSES.map((status) => (
+                <option key={status} value={status}>
+                  {status.replaceAll('_', ' ')}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-stripe"
+              disabled={savingStatus}
+              onClick={handleStatusSave}
+            >
+              {savingStatus ? 'Updating...' : 'Update status ›'}
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {detail.cautionedAt ? (
@@ -787,7 +811,15 @@ export function ApplicationDetailsPage({
                   </div>
                   <span className="role-sub">{hr.roleTitle || 'HR Contact'}</span>
                   <div className="role-sub">
-                    {hr.email || 'No email'} {hr.phone ? `• ${hr.phone}` : ''}
+                    {(() => {
+                      const emails = getHrEmails(hr);
+                      const phones = getHrPhones(hr);
+                      const parts = [
+                        emails.length > 0 ? emails.join(', ') : 'No email',
+                        ...phones
+                      ];
+                      return parts.join(' • ');
+                    })()}
                   </div>
                   {hr.linkedinUrl ? (
                     <a

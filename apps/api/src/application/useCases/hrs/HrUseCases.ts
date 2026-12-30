@@ -22,6 +22,7 @@ import {
 } from '../../validation/inputValidators.js';
 
 const SIMPLE_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_CONTACT_METHODS = 20;
 
 function normalizeOptionalEmail(value: unknown): string | null {
   const email = normalizeOptionalText(value);
@@ -34,14 +35,93 @@ function normalizeOptionalEmail(value: unknown): string | null {
   return email;
 }
 
+function normalizeEmailList(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    throw new DomainError('VALIDATION', 'emails must be an array.');
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      throw new DomainError('VALIDATION', 'emails entries must be strings.');
+    }
+    const trimmed = item.trim();
+    if (!trimmed) {
+      continue;
+    }
+    if (!SIMPLE_EMAIL_PATTERN.test(trimmed)) {
+      throw new DomainError('VALIDATION', 'All email addresses must be valid.');
+    }
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(trimmed);
+    }
+  }
+  if (result.length > MAX_CONTACT_METHODS) {
+    throw new DomainError(
+      'VALIDATION',
+      `At most ${MAX_CONTACT_METHODS} email addresses are allowed per HR contact.`
+    );
+  }
+  return result;
+}
+
+function normalizePhoneList(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    throw new DomainError('VALIDATION', 'phones must be an array.');
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      throw new DomainError('VALIDATION', 'phones entries must be strings.');
+    }
+    const trimmed = item.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(trimmed);
+    }
+  }
+  if (result.length > MAX_CONTACT_METHODS) {
+    throw new DomainError(
+      'VALIDATION',
+      `At most ${MAX_CONTACT_METHODS} phone numbers are allowed per HR contact.`
+    );
+  }
+  return result;
+}
+
 export function normalizeCreateHrInput(
   input: CreateHrContactInput
 ): CreateHrContactInput {
+  let emails: string[];
+  if (input.emails !== undefined) {
+    emails = normalizeEmailList(input.emails);
+  } else {
+    const singleEmail = normalizeOptionalEmail(input.email);
+    emails = singleEmail ? [singleEmail] : [];
+  }
+
+  let phones: string[];
+  if (input.phones !== undefined) {
+    phones = normalizePhoneList(input.phones);
+  } else {
+    const singlePhone = normalizeOptionalText(input.phone);
+    phones = singlePhone ? [singlePhone] : [];
+  }
+
   return {
     companyId: normalizeOptionalText(input.companyId),
     fullName: normalizeRequiredText(input.fullName, 'fullName'),
-    email: normalizeOptionalEmail(input.email),
-    phone: normalizeOptionalText(input.phone),
+    email: emails[0] ?? null,
+    emails,
+    phone: phones[0] ?? null,
+    phones,
     linkedinUrl: normalizeOptionalUrl(input.linkedinUrl, 'linkedinUrl'),
     roleTitle: normalizeOptionalText(input.roleTitle),
     notes: normalizeOptionalText(input.notes)
@@ -164,10 +244,18 @@ export class UpdateHrContactUseCase {
     if (input.fullName !== undefined) {
       sanitized.fullName = normalizeRequiredText(input.fullName, 'fullName');
     }
-    if (input.email !== undefined) {
+    if (input.emails !== undefined) {
+      const emails = normalizeEmailList(input.emails);
+      sanitized.emails = emails;
+      sanitized.email = emails[0] ?? null;
+    } else if (input.email !== undefined) {
       sanitized.email = normalizeOptionalEmail(input.email);
     }
-    if (input.phone !== undefined) {
+    if (input.phones !== undefined) {
+      const phones = normalizePhoneList(input.phones);
+      sanitized.phones = phones;
+      sanitized.phone = phones[0] ?? null;
+    } else if (input.phone !== undefined) {
       sanitized.phone = normalizeOptionalText(input.phone);
     }
     if (input.linkedinUrl !== undefined) {

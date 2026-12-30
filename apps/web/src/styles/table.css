@@ -287,6 +287,106 @@
   --col-9: "Action";
 }
 
+#drafts-table {
+  --col-2: "Company";
+  --col-3: "Company Website";
+  --col-4: "Job URL";
+  --col-5: "HR Contacts";
+  --col-6: "Resume";
+  --col-7: "Intended Status";
+  --col-8: "Updated";
+  --col-9: "Action";
+}
+
+.draft-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-block-start: 4px;
+}
+
+.source-tag,
+.draft-badge,
+.resume-missing-tag,
+.resume-ready-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius);
+  font-size: 0.72rem;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.source-tag-muse {
+  background: var(--indigo-soft);
+  color: var(--indigo);
+  border-color: #c7d2fe;
+}
+
+.source-tag-web {
+  background: var(--surface-tint);
+  color: var(--slate);
+}
+
+.draft-badge {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fde68a;
+}
+
+.resume-missing-tag {
+  background: #fff7ed;
+  color: #c2410c;
+  border-color: #fed7aa;
+}
+
+.resume-ready-tag {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.draft-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-block-end: 16px;
+  border: 1px solid #fde68a;
+  border-radius: var(--radius);
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 0.86rem;
+}
+
+.draft-banner strong {
+  color: #78350f;
+}
+
+.draft-promote-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  margin-block-end: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-tint);
+}
+
+.draft-promote-hint {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
 #companies-table {
   --col-2: "Industry";
   --col-3: "Location";

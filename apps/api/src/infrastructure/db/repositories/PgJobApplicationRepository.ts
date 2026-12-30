@@ -1,14 +1,20 @@
 import type {
   ApplicationStatus,
   CautiousApplicationMatchDto,
+  CreateCompanyInput,
+  CreateHrContactInput,
   CreateJobApplicationInput,
+  CreateResumeInput,
   HrContactDto,
   JobApplicationDetailDto,
   JobApplicationListItemDto,
   JobApplicationNoteDto,
+  JobApplicationSource,
   PaginatedResponseDto,
   PaginationParams,
+  PromoteDraftJobApplicationInput,
   StatusHistoryEntryDto,
+  UpdateDraftJobApplicationInput,
   UpdateJobApplicationInput
 } from '@jobboard/shared';
 import type { Pool, PoolClient } from 'pg';
@@ -16,6 +22,7 @@ import { extractBaseFileName } from '../../../application/useCases/resumes/resum
 import { DomainError } from '../../../domain/errors/DomainError.js';
 import type {
   CautionLookupParams,
+  CreateJobApplicationOptions,
   JobApplicationFilters,
   JobApplicationRepository
 } from '../../../domain/repositories/JobApplicationRepository.js';
@@ -34,6 +41,12 @@ import {
   type ResumeRowLike,
   type WebsiteRowLike
 } from './pgRowMappers.js';
+import {
+  HR_EMAILS_SUBQUERY_SQL,
+  HR_PHONES_SUBQUERY_SQL,
+  mapHrMethodList,
+  replaceHrContactMethods
+} from './hrContactMethods.js';
 
 interface JobListRow {
   id: string;
@@ -56,6 +69,10 @@ interface JobListRow {
   resume_drive_url: string | null;
   cautioned_at: Date | null;
   caution_reason: string | null;
+  is_draft: boolean;
+  source: JobApplicationSource;
+  external_ref: string | null;
+  promoted_at: Date | null;
   archived_at: Date | null;
   created_at: Date;
   updated_at: Date;
@@ -89,6 +106,10 @@ interface JobDetailRow {
   website_id: string | null;
   cautioned_at: Date | null;
   caution_reason: string | null;
+  is_draft: boolean;
+  source: JobApplicationSource;
+  external_ref: string | null;
+  promoted_at: Date | null;
   archived_at: Date | null;
   created_at: Date;
   updated_at: Date;
@@ -105,7 +126,9 @@ interface JobDetailRow {
     companyName: string | null;
     fullName: string;
     email: string | null;
+    emails?: string[];
     phone: string | null;
+    phones?: string[];
     linkedinUrl: string | null;
     roleTitle: string | null;
     notes: string | null;
@@ -143,6 +166,10 @@ const JOB_DETAIL_SELECT_SQL = `
     j.website_id,
     j.cautioned_at,
     j.caution_reason,
+    j.is_draft,
+    j.source,
+    j.external_ref,
+    j.promoted_at,
     j.archived_at,
     j.created_at,
     j.updated_at,
@@ -154,7 +181,7 @@ const JOB_DETAIL_SELECT_SQL = `
     (
       SELECT COUNT(*)::int
       FROM job_applications jc
-      WHERE jc.company_id = c.id AND jc.user_id = j.user_id AND jc.cautioned_at IS NOT NULL
+      WHERE jc.company_id = c.id AND jc.user_id = j.user_id AND jc.is_draft = FALSE AND jc.cautioned_at IS NOT NULL
     ) AS company_cautious_application_count,
     COALESCE(
       (
@@ -183,7 +210,9 @@ const JOB_DETAIL_SELECT_SQL = `
             'companyName', hc.name,
             'fullName', h.full_name,
             'email', h.email,
+            'emails', ${HR_EMAILS_SUBQUERY_SQL},
             'phone', h.phone,
+            'phones', ${HR_PHONES_SUBQUERY_SQL},
             'linkedinUrl', h.linkedin_url,
             'roleTitle', h.role_title,
             'notes', h.notes,
@@ -204,7 +233,7 @@ const JOB_DETAIL_SELECT_SQL = `
             COUNT(*)::int AS application_count,
             COUNT(*) FILTER (WHERE ja2.cautioned_at IS NOT NULL)::int AS cautious_application_count
           FROM job_application_hrs jah2
-          INNER JOIN job_applications ja2 ON ja2.id = jah2.job_application_id AND ja2.user_id = $1
+          INNER JOIN job_applications ja2 ON ja2.id = jah2.job_application_id AND ja2.user_id = $1 AND ja2.is_draft = FALSE
           WHERE jah2.hr_contact_id IN (
             SELECT jah3.hr_contact_id
             FROM job_application_hrs jah3
@@ -291,6 +320,10 @@ function mapJobListRow(row: JobListRow): JobApplicationListItemDto {
     resumeDriveUrl: row.resume_drive_url,
     cautionedAt: row.cautioned_at ? toIsoString(row.cautioned_at) : null,
     cautionReason: row.caution_reason,
+    isDraft: Boolean(row.is_draft),
+    source: row.source ?? 'web',
+    externalRef: row.external_ref ?? null,
+    promotedAt: row.promoted_at ? toIsoString(row.promoted_at) : null,
     archivedAt: row.archived_at ? toIsoString(row.archived_at) : null,
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at)
@@ -324,14 +357,22 @@ function mapJobDetailRow(row: JobDetailRow): JobApplicationDetailDto {
       : null;
 
   const hrContacts: HrContactDto[] = Array.isArray(row.hr_contacts)
-    ? row.hr_contacts.map((hr) => ({
-        ...hr,
-        applicationCount: Number(hr.applicationCount ?? 0),
-        cautiousApplicationCount: Number(hr.cautiousApplicationCount ?? 0),
-        archivedAt: hr.archivedAt ? toIsoString(hr.archivedAt) : null,
-        createdAt: toIsoString(hr.createdAt),
-        updatedAt: toIsoString(hr.updatedAt)
-      }))
+    ? row.hr_contacts.map((hr) => {
+        const emails = mapHrMethodList(hr.emails, hr.email);
+        const phones = mapHrMethodList(hr.phones, hr.phone);
+        return {
+          ...hr,
+          email: emails[0] ?? hr.email,
+          emails,
+          phone: phones[0] ?? hr.phone,
+          phones,
+          applicationCount: Number(hr.applicationCount ?? 0),
+          cautiousApplicationCount: Number(hr.cautiousApplicationCount ?? 0),
+          archivedAt: hr.archivedAt ? toIsoString(hr.archivedAt) : null,
+          createdAt: toIsoString(hr.createdAt),
+          updatedAt: toIsoString(hr.updatedAt)
+        };
+      })
     : [];
 
   const statusHistory: StatusHistoryEntryDto[] = Array.isArray(row.status_history)
@@ -377,6 +418,10 @@ function mapJobDetailRow(row: JobDetailRow): JobApplicationDetailDto {
     noteEntries,
     cautionedAt: row.cautioned_at ? toIsoString(row.cautioned_at) : null,
     cautionReason: row.caution_reason,
+    isDraft: Boolean(row.is_draft),
+    source: row.source ?? 'web',
+    externalRef: row.external_ref ?? null,
+    promotedAt: row.promoted_at ? toIsoString(row.promoted_at) : null,
     archivedAt: row.archived_at ? toIsoString(row.archived_at) : null,
     createdAt: toIsoString(row.created_at),
     updatedAt: toIsoString(row.updated_at)
@@ -437,7 +482,167 @@ async function insertJobHrLinks(
   );
 }
 
-function getOrderByClause(sort: JobApplicationFilters['sort'], archived?: boolean): string {
+const DRAFT_CONFLICT_MESSAGES: Record<string, string> = {
+  job_applications_user_external_ref_uidx:
+    'A draft or application with this externalRef already exists.',
+  companies_user_name_lower_uidx:
+    'A company with this name already exists. Call GET /api/muse/lookup first and pass companyId.',
+  hr_contacts_user_email_lower_uidx:
+    'An HR contact with this email already exists. Call GET /api/muse/lookup first and pass hrContactIds.',
+  hr_contact_methods_user_email_lower_uidx:
+    'An HR contact with this email already exists. Call GET /api/muse/lookup first and pass hrContactIds.',
+  company_websites_company_url_uidx:
+    'This website URL already exists for the company.'
+};
+
+async function insertNewCompanyWithWebsite(
+  client: PoolClient,
+  userId: string,
+  companyInput: CreateCompanyInput
+): Promise<{ companyId: string; websiteId: string | null }> {
+  const insertedCompany = await client.query<{ id: string }>(
+    `INSERT INTO companies (user_id, name, industry, location, notes)
+     VALUES ($1, $2, $3, $4, $5)
+     RETURNING id`,
+    [
+      userId,
+      companyInput.name,
+      companyInput.industry ?? null,
+      companyInput.location ?? null,
+      companyInput.notes ?? null
+    ]
+  );
+  const companyId = insertedCompany.rows[0]?.id;
+  if (!companyId) {
+    throw new Error('Failed to create company.');
+  }
+
+  let websiteId: string | null = null;
+  if (companyInput.websiteUrl && companyInput.websiteUrl.trim().length > 0) {
+    const insertedPrimarySite = await client.query<{ id: string }>(
+      `INSERT INTO company_websites (user_id, company_id, url, label, is_primary)
+       VALUES ($1, $2, $3, $4, TRUE)
+       RETURNING id`,
+      [userId, companyId, companyInput.websiteUrl.trim(), companyInput.websiteLabel ?? 'main']
+    );
+    websiteId = insertedPrimarySite.rows[0]?.id ?? null;
+  }
+  return { companyId, websiteId };
+}
+
+async function upsertCompanyWebsiteUrl(
+  client: PoolClient,
+  userId: string,
+  companyId: string,
+  websiteUrl: string
+): Promise<string | null> {
+  const hasAnyWebsite = await client.query<{ id: string }>(
+    `SELECT id FROM company_websites WHERE company_id = $1 AND user_id = $2 LIMIT 1`,
+    [companyId, userId]
+  );
+  const insertedSite = await client.query<{ id: string }>(
+    `INSERT INTO company_websites (user_id, company_id, url, label, is_primary)
+     VALUES ($1, $2, $3, 'main', $4)
+     ON CONFLICT (company_id, LOWER(url)) DO UPDATE
+     SET url = EXCLUDED.url
+     RETURNING id`,
+    [userId, companyId, websiteUrl.trim(), hasAnyWebsite.rows.length === 0]
+  );
+  return insertedSite.rows[0]?.id ?? null;
+}
+
+async function insertInlineResume(
+  client: PoolClient,
+  userId: string,
+  resumeInput: CreateResumeInput
+): Promise<string | null> {
+  const inlineFileName = resumeInput.fileName ?? resumeInput.title;
+  const inlineBaseFileName = extractBaseFileName(inlineFileName);
+  const maxVersionResult = await client.query<{ max_version: number }>(
+    `SELECT COALESCE(MAX(version), 0)::int AS max_version
+     FROM resumes
+     WHERE user_id = $1 AND LOWER(base_file_name) = LOWER($2)`,
+    [userId, inlineBaseFileName]
+  );
+  const nextVersion = Number(maxVersionResult.rows[0]?.max_version ?? 0) + 1;
+  const insertedResume = await client.query<{ id: string }>(
+    `INSERT INTO resumes (
+       user_id,
+       title,
+       version,
+       base_file_name,
+       file_name,
+       mime_type,
+       file_size_bytes,
+       drive_file_id,
+       drive_url
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     RETURNING id`,
+    [
+      userId,
+      resumeInput.title,
+      nextVersion,
+      inlineBaseFileName,
+      inlineFileName,
+      resumeInput.mimeType ?? 'application/pdf',
+      resumeInput.fileSizeBytes ?? 0,
+      resumeInput.driveFileId ?? null,
+      resumeInput.driveUrl
+    ]
+  );
+  return insertedResume.rows[0]?.id ?? null;
+}
+
+async function insertNewHrContacts(
+  client: PoolClient,
+  userId: string,
+  companyId: string,
+  newHrs: Omit<CreateHrContactInput, 'companyId'>[]
+): Promise<string[]> {
+  const createdIds: string[] = [];
+  for (const hrInput of newHrs) {
+    const emails = mapHrMethodList(hrInput.emails, hrInput.email);
+    const phones = mapHrMethodList(hrInput.phones, hrInput.phone);
+    const insertedHr = await client.query<{ id: string }>(
+      `INSERT INTO hr_contacts (
+         user_id,
+         company_id,
+         full_name,
+         email,
+         phone,
+         linkedin_url,
+         role_title,
+         notes
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING id`,
+      [
+        userId,
+        companyId,
+        hrInput.fullName,
+        emails[0] ?? null,
+        phones[0] ?? null,
+        hrInput.linkedinUrl ?? null,
+        hrInput.roleTitle ?? null,
+        hrInput.notes ?? null
+      ]
+    );
+    const hrId = insertedHr.rows[0]?.id;
+    if (hrId) {
+      await replaceHrContactMethods(client, userId, hrId, 'email', emails);
+      await replaceHrContactMethods(client, userId, hrId, 'phone', phones);
+      createdIds.push(hrId);
+    }
+  }
+  return createdIds;
+}
+
+function getOrderByClause(
+  sort: JobApplicationFilters['sort'],
+  archived?: boolean,
+  isDraft?: boolean
+): string {
   if (sort === 'company') {
     return 'ORDER BY c.name ASC, j.applied_at DESC, j.created_at DESC, j.id DESC';
   }
@@ -446,6 +651,9 @@ function getOrderByClause(sort: JobApplicationFilters['sort'], archived?: boolea
   }
   if (archived) {
     return 'ORDER BY j.archived_at DESC, j.applied_at DESC, j.created_at DESC, j.id DESC';
+  }
+  if (isDraft) {
+    return 'ORDER BY j.updated_at DESC, j.created_at DESC, j.id DESC';
   }
   return 'ORDER BY j.applied_at DESC, j.created_at DESC, j.id DESC';
 }
@@ -487,6 +695,10 @@ const JOB_LIST_SELECT_COLUMNS = `
   r.drive_url AS resume_drive_url,
   j.cautioned_at,
   j.caution_reason,
+  j.is_draft,
+  j.source,
+  j.external_ref,
+  j.promoted_at,
   j.archived_at,
   j.created_at,
   j.updated_at
@@ -495,11 +707,13 @@ const JOB_LIST_SELECT_COLUMNS = `
 function buildJobListWhere(
   userId: string,
   filters?: JobApplicationFilters
-): { whereClause: string; params: unknown[]; isArchived: boolean } {
+): { whereClause: string; params: unknown[]; isArchived: boolean; isDraft: boolean } {
   const params: unknown[] = [userId];
   const isArchived = filters?.archived === true;
+  const isDraft = filters?.draft === true;
   const whereParts = [
     'j.user_id = $1',
+    isDraft ? 'j.is_draft = TRUE' : 'j.is_draft = FALSE',
     isArchived ? 'j.archived_at IS NOT NULL' : 'j.archived_at IS NULL'
   ];
 
@@ -541,13 +755,23 @@ function buildJobListWhere(
           INNER JOIN hr_contacts h2 ON h2.id = jah2.hr_contact_id
           WHERE jah2.job_application_id = j.id
             AND h2.user_id = j.user_id
-            AND (h2.full_name ILIKE $${idx} OR COALESCE(h2.email, '') ILIKE $${idx})
+            AND (
+              h2.full_name ILIKE $${idx}
+              OR COALESCE(h2.email, '') ILIKE $${idx}
+              OR COALESCE(h2.phone, '') ILIKE $${idx}
+              OR EXISTS (
+                SELECT 1
+                FROM hr_contact_methods hm2
+                WHERE hm2.hr_contact_id = h2.id
+                  AND hm2.value ILIKE $${idx}
+              )
+            )
         )
       )`
     );
   }
 
-  return { whereClause: whereParts.join(' AND '), params, isArchived };
+  return { whereClause: whereParts.join(' AND '), params, isArchived, isDraft };
 }
 
 export class PgJobApplicationRepository implements JobApplicationRepository {
@@ -565,7 +789,7 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
     }
 
     const db = requirePool(this.pool);
-    const { whereClause, params, isArchived } = buildJobListWhere(userId, filters);
+    const { whereClause, params, isArchived, isDraft } = buildJobListWhere(userId, filters);
 
     const result = await db.query<JobListRow>(
       `SELECT ${JOB_LIST_SELECT_COLUMNS}
@@ -574,7 +798,7 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
        LEFT JOIN company_websites w ON w.id = j.website_id
        LEFT JOIN resumes r ON r.id = j.resume_id
        WHERE ${whereClause}
-       ${getOrderByClause(filters?.sort, isArchived)}`,
+       ${getOrderByClause(filters?.sort, isArchived, isDraft)}`,
       params
     );
 
@@ -597,7 +821,7 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
     }
 
     const db = requirePool(this.pool);
-    const { whereClause, params, isArchived } = buildJobListWhere(userId, filters);
+    const { whereClause, params, isArchived, isDraft } = buildJobListWhere(userId, filters);
     const countResult = await db.query<{ total_count: number }>(
       `SELECT COUNT(*)::int AS total_count
        FROM job_applications j
@@ -622,7 +846,7 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
        LEFT JOIN company_websites w ON w.id = j.website_id
        LEFT JOIN resumes r ON r.id = j.resume_id
        WHERE ${whereClause}
-       ${getOrderByClause(filters.sort, isArchived)}
+       ${getOrderByClause(filters.sort, isArchived, isDraft)}
        LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
       pageParams
     );
@@ -703,6 +927,7 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
        FROM job_applications j
        INNER JOIN companies c ON c.id = j.company_id
        WHERE j.user_id = $1
+         AND j.is_draft = FALSE
          AND j.cautioned_at IS NOT NULL
          AND (
            ($2::uuid IS NOT NULL AND j.company_id = $2::uuid)
@@ -726,9 +951,15 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
 
   async createAtomic(
     userId: string,
-    input: CreateJobApplicationInput
+    input: CreateJobApplicationInput,
+    options?: CreateJobApplicationOptions
   ): Promise<JobApplicationDetailDto> {
     const db = requirePool(this.pool);
+    const isDraft = options?.isDraft ?? input.isDraft ?? false;
+    const source: JobApplicationSource = options?.source ?? 'web';
+    const externalRef =
+      options?.externalRef !== undefined ? options.externalRef : (input.externalRef ?? null);
+
     try {
       return await withTransaction(db, async (client) => {
         let resolvedCompanyId: string;
@@ -747,56 +978,25 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
           }
           resolvedCompanyId = input.companyId;
         } else if (input.newCompany) {
-          const insertedCompany = await client.query<{ id: string }>(
-            `INSERT INTO companies (user_id, name, industry, location, notes)
-             VALUES ($1, $2, $3, $4, $5)
-             RETURNING id`,
-            [
-              userId,
-              input.newCompany.name,
-              input.newCompany.industry ?? null,
-              input.newCompany.location ?? null,
-              input.newCompany.notes ?? null
-            ]
+          const createdCompany = await insertNewCompanyWithWebsite(
+            client,
+            userId,
+            input.newCompany
           );
-          const newCompId = insertedCompany.rows[0]?.id;
-          if (!newCompId) {
-            throw new Error('Failed to create company.');
-          }
-          resolvedCompanyId = newCompId;
-
-          if (input.newCompany.websiteUrl && input.newCompany.websiteUrl.trim().length > 0) {
-            const insertedPrimarySite = await client.query<{ id: string }>(
-              `INSERT INTO company_websites (user_id, company_id, url, label, is_primary)
-               VALUES ($1, $2, $3, $4, TRUE)
-               RETURNING id`,
-              [
-                userId,
-                resolvedCompanyId,
-                input.newCompany.websiteUrl.trim(),
-                input.newCompany.websiteLabel ?? 'main'
-              ]
-            );
-            resolvedWebsiteId = insertedPrimarySite.rows[0]?.id ?? null;
-          }
+          resolvedCompanyId = createdCompany.companyId;
+          resolvedWebsiteId = createdCompany.websiteId;
         } else {
           throw new DomainError('VALIDATION', 'Company selection or newCompany is required.');
         }
 
         if (input.newWebsiteUrl && input.newWebsiteUrl.trim().length > 0) {
-          const hasAnyWebsite = await client.query<{ id: string }>(
-            `SELECT id FROM company_websites WHERE company_id = $1 AND user_id = $2 LIMIT 1`,
-            [resolvedCompanyId, userId]
+          const siteId = await upsertCompanyWebsiteUrl(
+            client,
+            userId,
+            resolvedCompanyId,
+            input.newWebsiteUrl
           );
-          const insertedSite = await client.query<{ id: string }>(
-            `INSERT INTO company_websites (user_id, company_id, url, label, is_primary)
-             VALUES ($1, $2, $3, 'main', $4)
-             ON CONFLICT (company_id, LOWER(url)) DO UPDATE
-             SET url = EXCLUDED.url
-             RETURNING id`,
-            [userId, resolvedCompanyId, input.newWebsiteUrl.trim(), hasAnyWebsite.rows.length === 0]
-          );
-          resolvedWebsiteId = insertedSite.rows[0]?.id ?? resolvedWebsiteId;
+          resolvedWebsiteId = siteId ?? resolvedWebsiteId;
         } else if (input.websiteId) {
           if (!isUuid(input.websiteId)) {
             throw new DomainError('VALIDATION', 'Invalid websiteId.');
@@ -825,77 +1025,23 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
           }
           resolvedResumeId = input.resumeId;
         } else if (input.newResume && input.newResume.driveUrl) {
-          const inlineFileName = input.newResume.fileName ?? input.newResume.title;
-          const inlineBaseFileName = extractBaseFileName(inlineFileName);
-          const maxVersionResult = await client.query<{ max_version: number }>(
-            `SELECT COALESCE(MAX(version), 0)::int AS max_version
-             FROM resumes
-             WHERE user_id = $1 AND LOWER(base_file_name) = LOWER($2)`,
-            [userId, inlineBaseFileName]
-          );
-          const nextVersion = Number(maxVersionResult.rows[0]?.max_version ?? 0) + 1;
-          const insertedResume = await client.query<{ id: string }>(
-            `INSERT INTO resumes (
-               user_id,
-               title,
-               version,
-               base_file_name,
-               file_name,
-               mime_type,
-               file_size_bytes,
-               drive_file_id,
-               drive_url
-             )
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-             RETURNING id`,
-            [
-              userId,
-              input.newResume.title,
-              nextVersion,
-              inlineBaseFileName,
-              inlineFileName,
-              input.newResume.mimeType ?? 'application/pdf',
-              input.newResume.fileSizeBytes ?? 0,
-              input.newResume.driveFileId ?? null,
-              input.newResume.driveUrl
-            ]
-          );
-          resolvedResumeId = insertedResume.rows[0]?.id ?? null;
+          resolvedResumeId = await insertInlineResume(client, userId, input.newResume);
         }
 
         const resolvedHrIds = await verifyOwnedHrIds(client, userId, input.hrContactIds ?? []);
-        for (const hrInput of input.newHrContacts ?? []) {
-          const insertedHr = await client.query<{ id: string }>(
-            `INSERT INTO hr_contacts (
-               user_id,
-               company_id,
-               full_name,
-               email,
-               phone,
-               linkedin_url,
-               role_title,
-               notes
-             )
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-             RETURNING id`,
-            [
-              userId,
-              resolvedCompanyId,
-              hrInput.fullName,
-              hrInput.email ?? null,
-              hrInput.phone ?? null,
-              hrInput.linkedinUrl ?? null,
-              hrInput.roleTitle ?? null,
-              hrInput.notes ?? null
-            ]
-          );
-          const hrId = insertedHr.rows[0]?.id;
-          if (hrId && !resolvedHrIds.includes(hrId)) {
+        const createdHrIds = await insertNewHrContacts(
+          client,
+          userId,
+          resolvedCompanyId,
+          input.newHrContacts ?? []
+        );
+        for (const hrId of createdHrIds) {
+          if (!resolvedHrIds.includes(hrId)) {
             resolvedHrIds.push(hrId);
           }
         }
 
-        const initialStatus: ApplicationStatus = input.status ?? 'APPLIED';
+        const initialStatus: ApplicationStatus = input.status ?? (isDraft ? 'SAVED' : 'APPLIED');
         const insertedJob = await client.query<{ id: string }>(
           `INSERT INTO job_applications (
              user_id,
@@ -909,7 +1055,10 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
              salary_range,
              work_mode,
              location,
-             notes
+             notes,
+             is_draft,
+             source,
+             external_ref
            )
            VALUES (
              $1,
@@ -923,7 +1072,10 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
              $9,
              $10,
              $11,
-             $12
+             $12,
+             $13,
+             $14,
+             $15
            )
            RETURNING id`,
           [
@@ -938,7 +1090,10 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
             input.salaryRange ?? null,
             input.workMode ?? null,
             input.location ?? null,
-            input.notes ?? null
+            input.notes ?? null,
+            isDraft,
+            source,
+            externalRef
           ]
         );
         const createdJobId = insertedJob.rows[0]?.id;
@@ -947,12 +1102,14 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
         }
 
         await insertJobHrLinks(client, createdJobId, resolvedHrIds);
-        await client.query(
-          `INSERT INTO application_status_history (job_application_id, from_status, to_status)
-           VALUES ($1, NULL, $2)`,
-          [createdJobId, initialStatus]
-        );
-        if (input.notes && input.notes.trim().length > 0) {
+        if (!isDraft) {
+          await client.query(
+            `INSERT INTO application_status_history (job_application_id, from_status, to_status)
+             VALUES ($1, NULL, $2)`,
+            [createdJobId, initialStatus]
+          );
+        }
+        if (!isDraft && input.notes && input.notes.trim().length > 0) {
           await client.query(
             `INSERT INTO job_application_notes (job_application_id, user_id, content)
              VALUES ($1, $2, $3)`,
@@ -967,7 +1124,11 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
         return detail;
       });
     } catch (error) {
-      throwMappedPgError(error, 'Duplicate company or HR contact conflict occurred.');
+      throwMappedPgError(
+        error,
+        'Duplicate company or HR contact conflict occurred.',
+        DRAFT_CONFLICT_MESSAGES
+      );
     }
   }
 
@@ -981,8 +1142,12 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
     }
     const db = requirePool(this.pool);
     return withTransaction(db, async (client) => {
-      const currentRes = await client.query<{ id: string; status: ApplicationStatus }>(
-        `SELECT id, status
+      const currentRes = await client.query<{
+        id: string;
+        status: ApplicationStatus;
+        is_draft: boolean;
+      }>(
+        `SELECT id, status, is_draft
          FROM job_applications
          WHERE id = $1 AND user_id = $2
          FOR UPDATE`,
@@ -991,6 +1156,12 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
       const currentRow = currentRes.rows[0];
       if (!currentRow) {
         return null;
+      }
+      if (currentRow.is_draft) {
+        throw new DomainError(
+          'CONFLICT',
+          'Move this draft to applications before updating its status.'
+        );
       }
 
       if (currentRow.status !== nextStatus) {
@@ -1161,6 +1332,339 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
     }
   }
 
+  async updateDraft(
+    userId: string,
+    jobId: string,
+    input: UpdateDraftJobApplicationInput
+  ): Promise<JobApplicationDetailDto | null> {
+    if (!isUuid(userId) || !isUuid(jobId)) {
+      return null;
+    }
+    const db = requirePool(this.pool);
+    try {
+      return await withTransaction(db, async (client) => {
+        const currentRes = await client.query<{
+          id: string;
+          company_id: string;
+          website_id: string | null;
+          is_draft: boolean;
+          archived_at: Date | null;
+        }>(
+          `SELECT id, company_id, website_id, is_draft, archived_at
+           FROM job_applications
+           WHERE id = $1 AND user_id = $2
+           FOR UPDATE`,
+          [jobId, userId]
+        );
+        const currentRow = currentRes.rows[0];
+        if (!currentRow) {
+          return null;
+        }
+        if (!currentRow.is_draft) {
+          throw new DomainError(
+            'CONFLICT',
+            'Application has already been moved out of drafts.'
+          );
+        }
+        if (currentRow.archived_at !== null) {
+          throw new DomainError(
+            'CONFLICT',
+            'Restore this archived draft before updating it.'
+          );
+        }
+
+        let resolvedCompanyId = currentRow.company_id;
+        let companyChanged = false;
+        let createdCompanyWebsiteId: string | null = null;
+
+        if (input.companyId !== undefined) {
+          if (!isUuid(input.companyId)) {
+            throw new DomainError('VALIDATION', 'Invalid companyId.');
+          }
+          const existingCompany = await client.query<{ id: string }>(
+            `SELECT id FROM companies WHERE id = $1 AND user_id = $2 LIMIT 1`,
+            [input.companyId, userId]
+          );
+          if (existingCompany.rows.length === 0) {
+            throw new DomainError('NOT_FOUND', 'Selected company not found.');
+          }
+          companyChanged = input.companyId !== currentRow.company_id;
+          resolvedCompanyId = input.companyId;
+        } else if (input.newCompany !== undefined) {
+          const createdCompany = await insertNewCompanyWithWebsite(
+            client,
+            userId,
+            input.newCompany
+          );
+          companyChanged = true;
+          resolvedCompanyId = createdCompany.companyId;
+          createdCompanyWebsiteId = createdCompany.websiteId;
+        }
+
+        let shouldUpdateWebsite = false;
+        let resolvedWebsiteId: string | null = currentRow.website_id;
+        if (input.newWebsiteUrl && input.newWebsiteUrl.trim().length > 0) {
+          resolvedWebsiteId = await upsertCompanyWebsiteUrl(
+            client,
+            userId,
+            resolvedCompanyId,
+            input.newWebsiteUrl
+          );
+          shouldUpdateWebsite = true;
+        } else if (input.websiteId !== undefined) {
+          if (input.websiteId !== null) {
+            if (!isUuid(input.websiteId)) {
+              throw new DomainError('VALIDATION', 'Invalid websiteId.');
+            }
+            const siteCheck = await client.query<{ id: string }>(
+              `SELECT id FROM company_websites WHERE id = $1 AND company_id = $2 AND user_id = $3 LIMIT 1`,
+              [input.websiteId, resolvedCompanyId, userId]
+            );
+            if (siteCheck.rows.length === 0) {
+              throw new DomainError('NOT_FOUND', 'Selected company website not found.');
+            }
+          }
+          resolvedWebsiteId = input.websiteId;
+          shouldUpdateWebsite = true;
+        } else if (companyChanged) {
+          resolvedWebsiteId = createdCompanyWebsiteId;
+          shouldUpdateWebsite = true;
+        }
+
+        let shouldUpdateResume = false;
+        let resolvedResumeId: string | null = null;
+        if (input.resumeId !== undefined) {
+          if (input.resumeId !== null) {
+            if (!isUuid(input.resumeId)) {
+              throw new DomainError('VALIDATION', 'Invalid resumeId.');
+            }
+            const resumeCheck = await client.query<{ id: string }>(
+              `SELECT id FROM resumes WHERE id = $1 AND user_id = $2 LIMIT 1`,
+              [input.resumeId, userId]
+            );
+            if (resumeCheck.rows.length === 0) {
+              throw new DomainError('NOT_FOUND', 'Selected resume not found.');
+            }
+          }
+          resolvedResumeId = input.resumeId;
+          shouldUpdateResume = true;
+        } else if (input.newResume && input.newResume.driveUrl) {
+          resolvedResumeId = await insertInlineResume(client, userId, input.newResume);
+          shouldUpdateResume = true;
+        }
+
+        const setParts: string[] = [];
+        const params: unknown[] = [userId, jobId];
+
+        if (companyChanged) {
+          params.push(resolvedCompanyId);
+          setParts.push(`company_id = $${params.length}`);
+        }
+        if (shouldUpdateWebsite) {
+          params.push(resolvedWebsiteId);
+          setParts.push(`website_id = $${params.length}`);
+        }
+        if (shouldUpdateResume) {
+          params.push(resolvedResumeId);
+          setParts.push(`resume_id = $${params.length}`);
+        }
+        if (input.jobTitle !== undefined) {
+          params.push(input.jobTitle);
+          setParts.push(`job_title = $${params.length}`);
+        }
+        if (input.jobUrl !== undefined) {
+          params.push(input.jobUrl);
+          setParts.push(`job_url = $${params.length}`);
+        }
+        if (input.status !== undefined) {
+          params.push(input.status);
+          setParts.push(`status = $${params.length}`);
+        }
+        if (input.appliedAt !== undefined) {
+          params.push(input.appliedAt);
+          setParts.push(`applied_at = $${params.length}::date`);
+        }
+        if (input.salaryRange !== undefined) {
+          params.push(input.salaryRange);
+          setParts.push(`salary_range = $${params.length}`);
+        }
+        if (input.workMode !== undefined) {
+          params.push(input.workMode);
+          setParts.push(`work_mode = $${params.length}`);
+        }
+        if (input.location !== undefined) {
+          params.push(input.location);
+          setParts.push(`location = $${params.length}`);
+        }
+        if (input.notes !== undefined) {
+          params.push(input.notes);
+          setParts.push(`notes = $${params.length}`);
+        }
+        if (input.externalRef !== undefined) {
+          params.push(input.externalRef);
+          setParts.push(`external_ref = $${params.length}`);
+        }
+
+        const createdHrIds =
+          input.newHrContacts && input.newHrContacts.length > 0
+            ? await insertNewHrContacts(client, userId, resolvedCompanyId, input.newHrContacts)
+            : [];
+
+        if (input.hrContactIds !== undefined) {
+          const verifiedHrIds = await verifyOwnedHrIds(client, userId, input.hrContactIds);
+          for (const hrId of createdHrIds) {
+            if (!verifiedHrIds.includes(hrId)) {
+              verifiedHrIds.push(hrId);
+            }
+          }
+          await client.query(
+            `DELETE FROM job_application_hrs WHERE job_application_id = $1`,
+            [jobId]
+          );
+          await insertJobHrLinks(client, jobId, verifiedHrIds);
+        } else if (createdHrIds.length > 0) {
+          const existingHrRes = await client.query<{ hr_contact_id: string }>(
+            `SELECT hr_contact_id
+             FROM job_application_hrs
+             WHERE job_application_id = $1
+             ORDER BY is_primary DESC, created_at ASC`,
+            [jobId]
+          );
+          const mergedHrIds = existingHrRes.rows.map((row) => row.hr_contact_id);
+          for (const hrId of createdHrIds) {
+            if (!mergedHrIds.includes(hrId)) {
+              mergedHrIds.push(hrId);
+            }
+          }
+          await client.query(
+            `DELETE FROM job_application_hrs WHERE job_application_id = $1`,
+            [jobId]
+          );
+          await insertJobHrLinks(client, jobId, mergedHrIds);
+        }
+
+        if (setParts.length > 0 || input.hrContactIds !== undefined || createdHrIds.length > 0) {
+          setParts.push('updated_at = NOW()');
+          await client.query(
+            `UPDATE job_applications
+             SET ${setParts.join(', ')}
+             WHERE user_id = $1 AND id = $2`,
+            params
+          );
+        }
+
+        return queryJobDetailById(client, userId, jobId);
+      });
+    } catch (error) {
+      throwMappedPgError(
+        error,
+        'Conflict while updating draft application.',
+        DRAFT_CONFLICT_MESSAGES
+      );
+    }
+  }
+
+  async promoteDraft(
+    userId: string,
+    jobId: string,
+    input: PromoteDraftJobApplicationInput
+  ): Promise<JobApplicationDetailDto | null> {
+    if (!isUuid(userId) || !isUuid(jobId)) {
+      return null;
+    }
+    const db = requirePool(this.pool);
+    return withTransaction(db, async (client) => {
+      const currentRes = await client.query<{
+        id: string;
+        status: ApplicationStatus;
+        resume_id: string | null;
+        notes: string | null;
+        is_draft: boolean;
+        archived_at: Date | null;
+      }>(
+        `SELECT id, status, resume_id, notes, is_draft, archived_at
+         FROM job_applications
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
+        [jobId, userId]
+      );
+      const currentRow = currentRes.rows[0];
+      if (!currentRow) {
+        return null;
+      }
+      if (!currentRow.is_draft) {
+        throw new DomainError('CONFLICT', 'Application is already published.');
+      }
+      if (currentRow.archived_at !== null) {
+        throw new DomainError(
+          'CONFLICT',
+          'Restore the archived draft before moving it to applications.'
+        );
+      }
+
+      let effectiveResumeId = currentRow.resume_id;
+      if (input.resumeId !== undefined) {
+        if (!isUuid(input.resumeId)) {
+          throw new DomainError('VALIDATION', 'Invalid resumeId.');
+        }
+        const resumeCheck = await client.query<{ id: string }>(
+          `SELECT id FROM resumes WHERE id = $1 AND user_id = $2 LIMIT 1`,
+          [input.resumeId, userId]
+        );
+        if (resumeCheck.rows.length === 0) {
+          throw new DomainError('NOT_FOUND', 'Selected resume not found.');
+        }
+        effectiveResumeId = input.resumeId;
+      }
+
+      if (!effectiveResumeId) {
+        throw new DomainError(
+          'VALIDATION',
+          'Attach a resume before moving this draft to applications.'
+        );
+      }
+
+      const effectiveStatus: ApplicationStatus = input.status ?? currentRow.status;
+
+      await client.query(
+        `UPDATE job_applications
+         SET
+           is_draft = FALSE,
+           promoted_at = NOW(),
+           resume_id = $3,
+           status = $4,
+           applied_at = COALESCE($5::date, applied_at),
+           updated_at = NOW()
+         WHERE id = $1 AND user_id = $2`,
+        [jobId, userId, effectiveResumeId, effectiveStatus, input.appliedAt ?? null]
+      );
+
+      await client.query(
+        `INSERT INTO application_status_history (job_application_id, from_status, to_status)
+         VALUES ($1, NULL, $2)`,
+        [jobId, effectiveStatus]
+      );
+
+      if (currentRow.notes && currentRow.notes.trim().length > 0) {
+        const existingNotesRes = await client.query<{ count: number }>(
+          `SELECT COUNT(*)::int AS count
+           FROM job_application_notes
+           WHERE job_application_id = $1 AND user_id = $2`,
+          [jobId, userId]
+        );
+        if (Number(existingNotesRes.rows[0]?.count ?? 0) === 0) {
+          await client.query(
+            `INSERT INTO job_application_notes (job_application_id, user_id, content)
+             VALUES ($1, $2, $3)`,
+            [jobId, userId, currentRow.notes.trim()]
+          );
+        }
+      }
+
+      return queryJobDetailById(client, userId, jobId);
+    });
+  }
+
   async setCaution(
     userId: string,
     jobId: string,
@@ -1172,7 +1676,25 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
     }
     const db = requirePool(this.pool);
     return withTransaction(db, async (client) => {
-      const updated = await client.query<{ id: string }>(
+      const currentRes = await client.query<{ id: string; is_draft: boolean }>(
+        `SELECT id, is_draft
+         FROM job_applications
+         WHERE id = $1 AND user_id = $2
+         FOR UPDATE`,
+        [jobId, userId]
+      );
+      const currentRow = currentRes.rows[0];
+      if (!currentRow) {
+        return null;
+      }
+      if (currentRow.is_draft) {
+        throw new DomainError(
+          'CONFLICT',
+          'Move this draft to applications before setting a caution flag.'
+        );
+      }
+
+      await client.query(
         `UPDATE job_applications
          SET
            cautioned_at = CASE
@@ -1184,13 +1706,9 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
              ELSE NULL
            END,
            updated_at = NOW()
-         WHERE id = $1 AND user_id = $2
-         RETURNING id`,
+         WHERE id = $1 AND user_id = $2`,
         [jobId, userId, cautious, cautious ? reason : null]
       );
-      if ((updated.rowCount ?? 0) === 0) {
-        return null;
-      }
       return queryJobDetailById(client, userId, jobId);
     });
   }

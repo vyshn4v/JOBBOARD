@@ -19,6 +19,7 @@ import {
   type ResumeDto
 } from '../types/index.js';
 import { getHrCompanies } from '../utils/hrCompanies.js';
+import { getHrEmails, getHrPhones } from '../utils/hrContacts.js';
 
 interface ArchivePageProps {
   companies: CompanyDto[];
@@ -768,8 +769,36 @@ export function ArchivePage({
                       );
                     })()}
                   </td>
-                  <td>{hr.email || '—'}</td>
-                  <td className="tabular-cell">{hr.phone || '—'}</td>
+                  <td>
+                    {(() => {
+                      const emails = getHrEmails(hr);
+                      if (emails.length === 0) {
+                        return '—';
+                      }
+                      return (
+                        <div className="contact-value-stack">
+                          {emails.map((email) => (
+                            <span key={email}>{email}</span>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </td>
+                  <td className="tabular-cell">
+                    {(() => {
+                      const phones = getHrPhones(hr);
+                      if (phones.length === 0) {
+                        return '—';
+                      }
+                      return (
+                        <div className="contact-value-stack">
+                          {phones.map((phone) => (
+                            <span key={phone}>{phone}</span>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </td>
                   <td>
                     {hr.linkedinUrl ? (
                       <a

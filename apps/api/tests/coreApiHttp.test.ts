@@ -244,13 +244,27 @@ function createHttpPhase4Harness() {
     findById: async (_uid, id) => hrsList.find((h) => h.id === id) ?? null,
     create: async (_uid, input: CreateHrContactInput) => {
       const comp = input.companyId ? companiesList.find((c) => c.id === input.companyId) : null;
+      const emails =
+        input.emails !== undefined
+          ? input.emails
+          : input.email
+            ? [input.email]
+            : [];
+      const phones =
+        input.phones !== undefined
+          ? input.phones
+          : input.phone
+            ? [input.phone]
+            : [];
       const created: HrContactDto = {
         id: `h0000000-0000-4000-8000-00000000000${hrsList.length + 1}`,
         companyId: input.companyId ?? null,
         companyName: comp?.name ?? null,
         fullName: input.fullName,
-        email: input.email ?? null,
-        phone: input.phone ?? null,
+        email: emails[0] ?? null,
+        emails,
+        phone: phones[0] ?? null,
+        phones,
         linkedinUrl: input.linkedinUrl ?? null,
         roleTitle: input.roleTitle ?? null,
         notes: input.notes ?? null,
@@ -268,6 +282,22 @@ function createHttpPhase4Harness() {
       if (!target) return null;
       if (input.fullName !== undefined) target.fullName = input.fullName;
       if (input.roleTitle !== undefined) target.roleTitle = input.roleTitle;
+      if (input.emails !== undefined) {
+        target.emails = input.emails;
+        target.email = input.emails[0] ?? null;
+      } else if (input.email !== undefined) {
+        const rest = (target.emails ?? []).slice(1);
+        target.emails = input.email ? [input.email, ...rest.filter((v) => v.toLowerCase() !== input.email?.toLowerCase())] : rest;
+        target.email = target.emails[0] ?? null;
+      }
+      if (input.phones !== undefined) {
+        target.phones = input.phones;
+        target.phone = input.phones[0] ?? null;
+      } else if (input.phone !== undefined) {
+        const rest = (target.phones ?? []).slice(1);
+        target.phones = input.phone ? [input.phone, ...rest.filter((v) => v.toLowerCase() !== input.phone?.toLowerCase())] : rest;
+        target.phone = target.phones[0] ?? null;
+      }
       return target;
     },
     setArchived: async (_uid, id, archived) => {
@@ -533,6 +563,8 @@ function createHttpPhase4Harness() {
       if (input.notes !== undefined) job.notes = input.notes;
       return job;
     },
+    updateDraft: async () => null,
+    promoteDraft: async () => null,
     setCaution: async (_uid, id, cautious, reason) => {
       const job = jobsMap.get(id);
       if (!job) return null;
@@ -675,7 +707,8 @@ test('Phase 4 HTTP endpoints require authentication and support full Drive + Job
         newHrContacts: [
           {
             fullName: 'Marcus Vance',
-            email: 'marcus@stripe.com',
+            emails: ['marcus@stripe.com', 'm.vance@stripe.com'],
+            phones: ['+1 415 555 0101', '+1 415 555 0102'],
             roleTitle: 'Technical Recruiter'
           },
           {
@@ -923,6 +956,10 @@ test('Phase 4 HTTP endpoints require authentication and support full Drive + Job
     assert.equal(getHrRes.status, 200);
     const fetchedHr = (await getHrRes.json()) as HrContactDto;
     assert.equal(fetchedHr.fullName, 'Marcus Vance');
+    assert.equal(fetchedHr.email, 'marcus@stripe.com');
+    assert.deepEqual(fetchedHr.emails, ['marcus@stripe.com', 'm.vance@stripe.com']);
+    assert.equal(fetchedHr.phone, '+1 415 555 0101');
+    assert.deepEqual(fetchedHr.phones, ['+1 415 555 0101', '+1 415 555 0102']);
 
     const updateHrRes = await fetch(`${baseUrl}/api/hrs/${firstHrId}`, {
       method: 'PATCH',
@@ -930,11 +967,45 @@ test('Phase 4 HTTP endpoints require authentication and support full Drive + Job
         Cookie: cookie,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ roleTitle: 'Lead Recruiter' })
+      body: JSON.stringify({
+        roleTitle: 'Lead Recruiter',
+        emails: ['marcus.lead@stripe.com', 'm.vance@stripe.com'],
+        phones: ['+1 415 555 0199', '+1 415 555 0102']
+      })
     });
     assert.equal(updateHrRes.status, 200);
     const updatedHr = (await updateHrRes.json()) as HrContactDto;
     assert.equal(updatedHr.roleTitle, 'Lead Recruiter');
+    assert.equal(updatedHr.email, 'marcus.lead@stripe.com');
+    assert.deepEqual(updatedHr.emails, ['marcus.lead@stripe.com', 'm.vance@stripe.com']);
+    assert.equal(updatedHr.phone, '+1 415 555 0199');
+    assert.deepEqual(updatedHr.phones, ['+1 415 555 0199', '+1 415 555 0102']);
+
+    const legacyPatchHrRes = await fetch(`${baseUrl}/api/hrs/${firstHrId}`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ email: 'marcus.primary@stripe.com' })
+    });
+    assert.equal(legacyPatchHrRes.status, 200);
+    const legacyPatchedHr = (await legacyPatchHrRes.json()) as HrContactDto;
+    assert.equal(legacyPatchedHr.email, 'marcus.primary@stripe.com');
+    assert.deepEqual(legacyPatchedHr.emails, ['marcus.primary@stripe.com', 'm.vance@stripe.com']);
+
+    const badMultiHrRes = await fetch(`${baseUrl}/api/hrs`, {
+      method: 'POST',
+      headers: {
+        Cookie: cookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        fullName: 'Bad Emails HR',
+        emails: ['valid@stripe.com', 'invalid-email']
+      })
+    });
+    assert.equal(badMultiHrRes.status, 400);
 
     const deleteHrDisabledRes = await fetch(`${baseUrl}/api/hrs/${firstHrId}`, {
       method: 'DELETE',

@@ -15,7 +15,7 @@ Every entity lives in a dedicated table scoped by `user_id` for future multi-use
 3. `company_websites`: `id`, `user_id`, `company_id`, `url` (unique per `company_id` lowercase), `label`, `is_primary`, `created_at`.
 4. `hr_contacts`: `id`, `user_id`, `company_id` (nullable FK), `full_name`, `email` (unique per `user_id` when non-empty), `phone`, `linkedin_url`, `role_title`, `notes`, `created_at`, `updated_at`.
 5. `resumes`: `id`, `user_id`, `title`, `file_name`, `mime_type`, `file_size_bytes`, `drive_file_id`, `drive_url`, `created_at`.
-6. `job_applications`: `id`, `user_id`, `company_id`, `website_id`, `resume_id`, `job_title`, `job_url`, `status` (CHECK constraint), `applied_at`, `salary_range`, `work_mode`, `location`, `notes`, `created_at`, `updated_at`.
+6. `job_applications`: `id`, `user_id`, `company_id`, `website_id`, `resume_id`, `job_title`, `job_url`, `status` (CHECK constraint), `applied_at`, `salary_range`, `work_mode`, `location`, `notes`, `cautioned_at`, `caution_reason`, `is_draft`, `source` (`'web'` | `'muse'`), `external_ref` (unique per `user_id` lowercase when non-empty), `promoted_at`, `archived_at`, `created_at`, `updated_at`.
 7. `job_application_hrs`: `job_application_id`, `hr_contact_id`, `is_primary`, `created_at` (many-to-many join supporting multiple HRs per job application).
 8. `application_status_history`: `id`, `job_application_id`, `from_status`, `to_status`, `changed_at`.
 9. `auth_sessions`: `id`, `user_id`, `encrypted_access_token`, `encrypted_refresh_token`, `access_token_expires_at`, `created_at`, `expires_at`.

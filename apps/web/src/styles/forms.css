@@ -347,6 +347,65 @@
   margin-block-start: 12px;
 }
 
+.contact-list-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.contact-list-fieldset legend {
+  padding: 0;
+  margin-block-end: 2px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--slate);
+}
+
+.contact-list-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.contact-list-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.contact-row-input {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.contact-row-remove {
+  flex-shrink: 0;
+  min-block-size: max(42px, var(--target-size));
+}
+
+.contact-row-remove.has-visible-label {
+  margin-block-start: calc(0.82rem * 1.5 + 4px);
+}
+
+.contact-list-add {
+  align-self: flex-start;
+  font-size: 0.82rem;
+  min-block-size: max(28px, var(--target-size));
+  padding-block: 2px;
+}
+
+.contact-value-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
 .upload-status-box {
   padding: 12px;
   border: 1px solid var(--border);

@@ -29,11 +29,17 @@ import {
   FindCautiousMatchesUseCase,
   GetJobApplicationDetailUseCase,
   ListJobApplicationsUseCase,
+  PromoteDraftJobApplicationUseCase,
   SetJobArchiveUseCase,
   SetJobCautionUseCase,
+  UpdateDraftJobApplicationUseCase,
   UpdateJobApplicationUseCase,
   UpdateJobStatusUseCase
 } from '../../application/useCases/jobs/JobApplicationUseCases.js';
+import {
+  GetMuseDraftDetailUseCase,
+  MuseLookupUseCase
+} from '../../application/useCases/muse/MuseUseCases.js';
 import {
   DeleteLeetCodeQuestionUseCase,
   GetLeetCodeDashboardUseCase,
@@ -95,6 +101,7 @@ import type { HackerNewsRepository } from '../../domain/repositories/HackerNewsR
 import type { InterviewQuestionRepository } from '../../domain/repositories/InterviewQuestionRepository.js';
 import type { JobApplicationRepository } from '../../domain/repositories/JobApplicationRepository.js';
 import type { LeetCodeRepository } from '../../domain/repositories/LeetCodeRepository.js';
+import type { MuseLookupRepository } from '../../domain/repositories/MuseLookupRepository.js';
 import type { ResumeRepository } from '../../domain/repositories/ResumeRepository.js';
 import type { UsefulLinkRepository } from '../../domain/repositories/UsefulLinkRepository.js';
 import type { UserRepository } from '../../domain/repositories/UserRepository.js';
@@ -118,6 +125,7 @@ import { PgHrRepository } from '../../infrastructure/db/repositories/PgHrReposit
 import { PgInterviewQuestionRepository } from '../../infrastructure/db/repositories/PgInterviewQuestionRepository.js';
 import { PgJobApplicationRepository } from '../../infrastructure/db/repositories/PgJobApplicationRepository.js';
 import { PgLeetCodeRepository } from '../../infrastructure/db/repositories/PgLeetCodeRepository.js';
+import { PgMuseLookupRepository } from '../../infrastructure/db/repositories/PgMuseLookupRepository.js';
 import { PgResumeRepository } from '../../infrastructure/db/repositories/PgResumeRepository.js';
 import { PgUsefulLinkRepository } from '../../infrastructure/db/repositories/PgUsefulLinkRepository.js';
 import { PgUserRepository } from '../../infrastructure/db/repositories/PgUserRepository.js';
@@ -143,10 +151,12 @@ import { createInterviewBankController } from './controllers/interviewBankContro
 import { createJobController } from './controllers/jobController.js';
 import { createLeetCodeController } from './controllers/leetcodeController.js';
 import { createLocationController } from './controllers/locationController.js';
+import { createMuseController } from './controllers/museController.js';
 import { createResumeController } from './controllers/resumeController.js';
 import { createUsefulLinkController } from './controllers/usefulLinkController.js';
 import { createWebsiteController } from './controllers/websiteController.js';
 import { createRequireAuth } from './middleware/requireAuth.js';
+import { createRequireMuseAuth } from './middleware/requireMuseAuth.js';
 import { HttpRouter } from './router.js';
 import { createStaticFileHandler, resolveWebDistDirectory } from './staticFiles.js';
 
@@ -172,6 +182,7 @@ export interface AppServerOverrides {
   hrs?: HrRepository | undefined;
   resumes?: ResumeRepository | undefined;
   jobs?: JobApplicationRepository | undefined;
+  museLookup?: MuseLookupRepository | undefined;
   leetcode?: LeetCodeRepository | undefined;
   interviewQuestions?: InterviewQuestionRepository | undefined;
   hackerNews?: HackerNewsRepository | undefined;
@@ -204,6 +215,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   const hrs = overrides.hrs ?? new PgHrRepository(pool);
   const resumes = overrides.resumes ?? new PgResumeRepository(pool);
   const jobs = overrides.jobs ?? new PgJobApplicationRepository(pool);
+  const museLookupRepo = overrides.museLookup ?? new PgMuseLookupRepository(pool);
   const leetcodeRepo = overrides.leetcode ?? new PgLeetCodeRepository(pool);
   const interviewQuestionsRepo =
     overrides.interviewQuestions ?? new PgInterviewQuestionRepository(pool);
@@ -321,16 +333,30 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     setHrArchive: new SetHrArchiveUseCase(hrs, cache)
   });
 
+  const listJobsUseCase = new ListJobApplicationsUseCase(jobs, cache);
+  const createJobUseCase = new CreateJobApplicationUseCase(jobs, createResume, cache);
+  const updateDraftUseCase = new UpdateDraftJobApplicationUseCase(jobs, createResume, cache);
+
   const jobController = createJobController({
-    listJobs: new ListJobApplicationsUseCase(jobs, cache),
+    listJobs: listJobsUseCase,
     getJobDetail: new GetJobApplicationDetailUseCase(jobs, cache),
     findCautiousMatches: new FindCautiousMatchesUseCase(jobs, cache),
-    createJob: new CreateJobApplicationUseCase(jobs, createResume, cache),
+    createJob: createJobUseCase,
     updateJob: new UpdateJobApplicationUseCase(jobs, cache),
+    updateDraft: updateDraftUseCase,
+    promoteDraft: new PromoteDraftJobApplicationUseCase(jobs, cache),
     updateJobStatus: new UpdateJobStatusUseCase(jobs, cache),
     addJobNote: new AddJobApplicationNoteUseCase(jobs, cache),
     setJobCaution: new SetJobCautionUseCase(jobs, cache),
     setJobArchive: new SetJobArchiveUseCase(jobs, cache)
+  });
+
+  const museController = createMuseController({
+    lookup: new MuseLookupUseCase(museLookupRepo),
+    listJobs: listJobsUseCase,
+    getDraftDetail: new GetMuseDraftDetailUseCase(jobs),
+    createJob: createJobUseCase,
+    updateDraft: updateDraftUseCase
   });
 
   const driveController = createDriveController(ensureDriveFolder);
@@ -432,6 +458,13 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   });
 
   const requireAuth = createRequireAuth(validateSession, cookieSigner);
+  const requireMuseAuth = createRequireMuseAuth(
+    validateSession,
+    cookieSigner,
+    users,
+    env.allowedGoogleEmail,
+    env.museApiKey ?? ''
+  );
   const router = new HttpRouter();
 
   router.register('GET', '/api/health', createHealthController(healthUseCase));
@@ -478,10 +511,18 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   router.register('GET', '/api/jobs/:id', requireAuth(jobController.getById));
   router.register('POST', '/api/jobs', requireAuth(jobController.create));
   router.register('PATCH', '/api/jobs/:id', requireAuth(jobController.update));
+  router.register('PATCH', '/api/jobs/:id/draft', requireAuth(jobController.updateDraft));
+  router.register('POST', '/api/jobs/:id/promote', requireAuth(jobController.promoteDraft));
   router.register('PATCH', '/api/jobs/:id/status', requireAuth(jobController.updateStatus));
   router.register('POST', '/api/jobs/:id/notes', requireAuth(jobController.addNote));
   router.register('PATCH', '/api/jobs/:id/caution', requireAuth(jobController.setCaution));
   router.register('PATCH', '/api/jobs/:id/archive', requireAuth(jobController.setArchived));
+
+  router.register('GET', '/api/muse/lookup', requireMuseAuth(museController.lookup));
+  router.register('GET', '/api/muse/drafts', requireMuseAuth(museController.listDrafts));
+  router.register('GET', '/api/muse/drafts/:id', requireMuseAuth(museController.getDraft));
+  router.register('POST', '/api/muse/drafts', requireMuseAuth(museController.createDraft));
+  router.register('PATCH', '/api/muse/drafts/:id', requireMuseAuth(museController.updateDraft));
 
   router.register('GET', '/api/locations/countries', requireAuth(locationController.listCountries));
   router.register(

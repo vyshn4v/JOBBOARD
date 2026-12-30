@@ -10,6 +10,7 @@ import {
 import { HrModal } from '../components/modals/HrModal.js';
 import type { CompanyDto, HrContactDto } from '../types/index.js';
 import { getHrCompanies } from '../utils/hrCompanies.js';
+import { getHrEmails, getHrPhones } from '../utils/hrContacts.js';
 
 interface HrContactsPageProps {
   companies: CompanyDto[];
@@ -145,7 +146,7 @@ export function HrContactsPage({
                     autoCorrect="off"
                     autoCapitalize="none"
                     spellCheck={false}
-                    placeholder="Search HR name, role, or email"
+                    placeholder="Search HR name, role, email, or phone"
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value);
@@ -270,8 +271,36 @@ export function HrContactsPage({
                       );
                     })()}
                   </td>
-                  <td>{hr.email || '—'}</td>
-                  <td className="tabular-cell">{hr.phone || '—'}</td>
+                  <td>
+                    {(() => {
+                      const emails = getHrEmails(hr);
+                      if (emails.length === 0) {
+                        return '—';
+                      }
+                      return (
+                        <div className="contact-value-stack">
+                          {emails.map((email) => (
+                            <span key={email}>{email}</span>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </td>
+                  <td className="tabular-cell">
+                    {(() => {
+                      const phones = getHrPhones(hr);
+                      if (phones.length === 0) {
+                        return '—';
+                      }
+                      return (
+                        <div className="contact-value-stack">
+                          {phones.map((phone) => (
+                            <span key={phone}>{phone}</span>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </td>
                   <td>
                     {hr.linkedinUrl ? (
                       <a

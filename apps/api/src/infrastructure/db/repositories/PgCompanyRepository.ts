@@ -81,18 +81,19 @@ const COMPANY_SELECT_SQL = `
             WHERE jah.hr_contact_id = h.id
               AND j.user_id = c.user_id
               AND j.company_id = c.id
+              AND j.is_draft = FALSE
           )
         )
     ) AS hr_count,
     (
       SELECT COUNT(*)::int
       FROM job_applications j
-      WHERE j.company_id = c.id AND j.user_id = c.user_id
+      WHERE j.company_id = c.id AND j.user_id = c.user_id AND j.is_draft = FALSE
     ) AS application_count,
     (
       SELECT COUNT(*)::int
       FROM job_applications j
-      WHERE j.company_id = c.id AND j.user_id = c.user_id AND j.cautioned_at IS NOT NULL
+      WHERE j.company_id = c.id AND j.user_id = c.user_id AND j.is_draft = FALSE AND j.cautioned_at IS NOT NULL
     ) AS cautious_application_count
   FROM companies c
 `;

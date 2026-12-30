@@ -3,9 +3,13 @@ import {
   type ApplicationStatus,
   type CautiousApplicationMatchDto,
   type CreateJobApplicationInput,
+  type CreateResumeInput,
   type JobApplicationDetailDto,
   type JobApplicationListItemDto,
+  type JobApplicationSource,
   type PaginatedResponseDto,
+  type PromoteDraftJobApplicationInput,
+  type UpdateDraftJobApplicationInput,
   type UpdateJobApplicationInput
 } from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
@@ -44,6 +48,63 @@ function jobMutationScopes(userId: string): string[] {
   ];
 }
 
+function normalizeExternalRef(value: unknown): string | null {
+  const ref = normalizeOptionalText(value);
+  if (ref && ref.length > 200) {
+    throw new DomainError('VALIDATION', 'externalRef must be 200 characters or fewer.');
+  }
+  return ref;
+}
+
+async function resolveInlineResumeInput(
+  rawResume: CreateResumeInput,
+  userId: string,
+  sessionId: string,
+  createResume: CreateResumeUseCase,
+  allowDriveVerification: boolean
+): Promise<{ resumeId?: string; newResume?: CreateResumeInput }> {
+  const driveFileId = normalizeOptionalText(rawResume.driveFileId);
+  if (driveFileId && !normalizeOptionalText(rawResume.driveUrl)) {
+    if (!allowDriveVerification) {
+      throw new DomainError(
+        'VALIDATION',
+        'Provide resumeId or newResume.driveUrl when authenticating with an API key.'
+      );
+    }
+    const createdResume = await createResume.execute(userId, sessionId, rawResume);
+    return { resumeId: createdResume.id };
+  }
+
+  const resumeTitle = normalizeRequiredText(rawResume.title, 'newResume.title');
+  const resumeDriveUrl = normalizeRequiredHttpUrl(rawResume.driveUrl, 'newResume.driveUrl');
+  const sanitizedResume: CreateResumeInput = {
+    title: resumeTitle,
+    fileName: normalizeOptionalText(rawResume.fileName) ?? resumeTitle,
+    mimeType: normalizeOptionalText(rawResume.mimeType) ?? 'application/pdf',
+    fileSizeBytes:
+      typeof rawResume.fileSizeBytes === 'number' &&
+      Number.isInteger(rawResume.fileSizeBytes) &&
+      rawResume.fileSizeBytes >= 0
+        ? rawResume.fileSizeBytes
+        : 0,
+    driveUrl: resumeDriveUrl
+  };
+  if (driveFileId) {
+    sanitizedResume.driveFileId = driveFileId;
+  }
+  return { newResume: sanitizedResume };
+}
+
+export interface CreateJobExecutionOptions {
+  forceDraft?: boolean;
+  source?: JobApplicationSource;
+  allowDriveVerification?: boolean;
+}
+
+export interface UpdateDraftExecutionOptions {
+  allowDriveVerification?: boolean;
+}
+
 export class ListJobApplicationsUseCase {
   constructor(
     private readonly jobs: JobApplicationRepository,
@@ -59,11 +120,20 @@ export class ListJobApplicationsUseCase {
       sort?: string | undefined;
       archived?: string | undefined;
       cautious?: string | undefined;
+      draft?: string | undefined;
       page?: string | undefined;
       limit?: string | undefined;
     }
   ): Promise<JobApplicationListItemDto[] | PaginatedResponseDto<JobApplicationListItemDto>> {
     const filters: JobApplicationFilters = {};
+
+    const draft = normalizeOptionalText(rawFilters?.draft);
+    if (draft) {
+      if (draft !== 'true' && draft !== 'false') {
+        throw new DomainError('VALIDATION', 'draft must be true or false.');
+      }
+      filters.draft = draft === 'true';
+    }
 
     const archived = normalizeOptionalText(rawFilters?.archived);
     if (archived) {
@@ -109,6 +179,7 @@ export class ListJobApplicationsUseCase {
 
     const pagination = parseOptionalPagination(rawFilters?.page, rawFilters?.limit);
     const cacheKey = cacheKeys.jobsList(userId, {
+      draft: filters.draft ?? false,
       archived: filters.archived ?? false,
       cautious: filters.cautious,
       status: filters.status,
@@ -169,12 +240,21 @@ export class CreateJobApplicationUseCase {
   async execute(
     userId: string,
     sessionId: string,
-    input: CreateJobApplicationInput
+    input: CreateJobApplicationInput,
+    options?: CreateJobExecutionOptions
   ): Promise<JobApplicationDetailDto> {
+    if (options?.forceDraft !== true && input.isDraft !== undefined && typeof input.isDraft !== 'boolean') {
+      throw new DomainError('VALIDATION', 'isDraft must be a boolean.');
+    }
+    const isDraft = options?.forceDraft === true ? true : input.isDraft === true;
+    const source: JobApplicationSource = options?.source ?? 'web';
+    const allowDriveVerification = options?.allowDriveVerification ?? true;
+    const externalRef = normalizeExternalRef(input.externalRef);
+
     const jobTitle = normalizeRequiredText(input.jobTitle, 'jobTitle');
     const jobUrl = normalizeOptionalUrl(input.jobUrl, 'jobUrl');
 
-    let status: ApplicationStatus = 'APPLIED';
+    let status: ApplicationStatus = isDraft ? 'SAVED' : 'APPLIED';
     if (input.status !== undefined) {
       if (typeof input.status !== 'string' || !isApplicationStatus(input.status)) {
         throw new DomainError('VALIDATION', 'Invalid application status.');
@@ -201,6 +281,7 @@ export class CreateJobApplicationUseCase {
       workMode: normalizeOptionalText(input.workMode),
       location: normalizeOptionalText(input.location),
       notes: normalizeOptionalText(input.notes),
+      externalRef,
       websiteId: normalizeOptionalText(input.websiteId),
       newWebsiteUrl: normalizeOptionalUrl(input.newWebsiteUrl, 'newWebsiteUrl'),
       hrContactIds: normalizeIdList(input.hrContactIds, 'hrContactIds'),
@@ -230,41 +311,183 @@ export class CreateJobApplicationUseCase {
       if (sanitizedInput.resumeId) {
         throw new DomainError('VALIDATION', 'Provide either resumeId or newResume, not both.');
       }
-      const newResumeDriveFileId = normalizeOptionalText(input.newResume.driveFileId);
-      if (newResumeDriveFileId && !normalizeOptionalText(input.newResume.driveUrl)) {
-        const createdResume = await this.createResume.execute(
-          userId,
-          sessionId,
-          input.newResume
-        );
-        sanitizedInput.resumeId = createdResume.id;
-      } else {
-        const resumeTitle = normalizeRequiredText(input.newResume.title, 'newResume.title');
-        const resumeDriveUrl = normalizeRequiredHttpUrl(
-          input.newResume.driveUrl,
-          'newResume.driveUrl'
-        );
-        sanitizedInput.newResume = {
-          title: resumeTitle,
-          fileName: normalizeOptionalText(input.newResume.fileName) ?? resumeTitle,
-          mimeType: normalizeOptionalText(input.newResume.mimeType) ?? 'application/pdf',
-          fileSizeBytes:
-            typeof input.newResume.fileSizeBytes === 'number' &&
-            Number.isInteger(input.newResume.fileSizeBytes) &&
-            input.newResume.fileSizeBytes >= 0
-              ? input.newResume.fileSizeBytes
-              : 0,
-          driveUrl: resumeDriveUrl
-        };
-        if (newResumeDriveFileId) {
-          sanitizedInput.newResume.driveFileId = newResumeDriveFileId;
-        }
+      const resolved = await resolveInlineResumeInput(
+        input.newResume,
+        userId,
+        sessionId,
+        this.createResume,
+        allowDriveVerification
+      );
+      if (resolved.resumeId) {
+        sanitizedInput.resumeId = resolved.resumeId;
+      } else if (resolved.newResume) {
+        sanitizedInput.newResume = resolved.newResume;
       }
     }
 
-    const created = await this.jobs.createAtomic(userId, sanitizedInput);
+    const created = await this.jobs.createAtomic(userId, sanitizedInput, {
+      isDraft,
+      source,
+      externalRef
+    });
     await invalidateCacheScopes(this.cache, jobMutationScopes(userId));
     return created;
+  }
+}
+
+export class UpdateDraftJobApplicationUseCase {
+  constructor(
+    private readonly jobs: JobApplicationRepository,
+    private readonly createResume: CreateResumeUseCase,
+    private readonly cache?: CachePort
+  ) {}
+
+  async execute(
+    userId: string,
+    sessionId: string,
+    jobId: string,
+    input: UpdateDraftJobApplicationInput,
+    options?: UpdateDraftExecutionOptions
+  ): Promise<JobApplicationDetailDto> {
+    const allowDriveVerification = options?.allowDriveVerification ?? true;
+    if (input.companyId !== undefined && input.newCompany !== undefined) {
+      throw new DomainError(
+        'VALIDATION',
+        'Provide either an existing companyId or newCompany details, not both.'
+      );
+    }
+    if (input.resumeId !== undefined && input.newResume !== undefined) {
+      throw new DomainError('VALIDATION', 'Provide either resumeId or newResume, not both.');
+    }
+
+    const sanitized: UpdateDraftJobApplicationInput = {};
+
+    if (input.jobTitle !== undefined) {
+      sanitized.jobTitle = normalizeRequiredText(input.jobTitle, 'jobTitle');
+    }
+    if (input.jobUrl !== undefined) {
+      sanitized.jobUrl = normalizeOptionalUrl(input.jobUrl, 'jobUrl');
+    }
+    if (input.status !== undefined) {
+      if (typeof input.status !== 'string' || !isApplicationStatus(input.status)) {
+        throw new DomainError('VALIDATION', 'Invalid application status.');
+      }
+      sanitized.status = input.status;
+    }
+    if (input.appliedAt !== undefined) {
+      const parsedDate = normalizeOptionalIsoDate(input.appliedAt, 'appliedAt');
+      if (parsedDate) {
+        sanitized.appliedAt = parsedDate;
+      }
+    }
+    if (input.salaryRange !== undefined) {
+      sanitized.salaryRange = normalizeOptionalText(input.salaryRange);
+    }
+    if (input.workMode !== undefined) {
+      sanitized.workMode = normalizeOptionalText(input.workMode);
+    }
+    if (input.location !== undefined) {
+      sanitized.location = normalizeOptionalText(input.location);
+    }
+    if (input.notes !== undefined) {
+      sanitized.notes = normalizeOptionalText(input.notes);
+    }
+    if (input.externalRef !== undefined) {
+      sanitized.externalRef = normalizeExternalRef(input.externalRef);
+    }
+    if (input.companyId !== undefined) {
+      const normalizedCompanyId = normalizeOptionalText(input.companyId);
+      if (!normalizedCompanyId) {
+        throw new DomainError('VALIDATION', 'companyId must be a non-empty string.');
+      }
+      sanitized.companyId = normalizedCompanyId;
+    }
+    if (input.newCompany !== undefined) {
+      sanitized.newCompany = normalizeCreateCompanyInput(input.newCompany);
+    }
+    if (input.websiteId !== undefined) {
+      sanitized.websiteId = normalizeOptionalText(input.websiteId);
+    }
+    if (input.newWebsiteUrl !== undefined) {
+      sanitized.newWebsiteUrl = normalizeOptionalUrl(input.newWebsiteUrl, 'newWebsiteUrl');
+    }
+    if (input.hrContactIds !== undefined) {
+      sanitized.hrContactIds = normalizeIdList(input.hrContactIds, 'hrContactIds');
+    }
+    if (input.newHrContacts !== undefined) {
+      if (!Array.isArray(input.newHrContacts)) {
+        throw new DomainError('VALIDATION', 'newHrContacts must be an array.');
+      }
+      sanitized.newHrContacts = input.newHrContacts.map((hr) =>
+        normalizeCreateHrInput({ ...hr, companyId: null })
+      );
+    }
+    if (input.resumeId !== undefined) {
+      sanitized.resumeId = normalizeOptionalText(input.resumeId);
+    }
+    if (input.newResume !== undefined) {
+      const resolved = await resolveInlineResumeInput(
+        input.newResume,
+        userId,
+        sessionId,
+        this.createResume,
+        allowDriveVerification
+      );
+      if (resolved.resumeId) {
+        sanitized.resumeId = resolved.resumeId;
+      } else if (resolved.newResume) {
+        sanitized.newResume = resolved.newResume;
+      }
+    }
+
+    const updated = await this.jobs.updateDraft(userId, jobId, sanitized);
+    if (!updated) {
+      throw new DomainError('NOT_FOUND', 'Draft application not found.');
+    }
+    await invalidateCacheScopes(this.cache, jobMutationScopes(userId));
+    return updated;
+  }
+}
+
+export class PromoteDraftJobApplicationUseCase {
+  constructor(
+    private readonly jobs: JobApplicationRepository,
+    private readonly cache?: CachePort
+  ) {}
+
+  async execute(
+    userId: string,
+    jobId: string,
+    input: PromoteDraftJobApplicationInput = {}
+  ): Promise<JobApplicationDetailDto> {
+    const sanitized: PromoteDraftJobApplicationInput = {};
+
+    if (input.status !== undefined) {
+      if (typeof input.status !== 'string' || !isApplicationStatus(input.status)) {
+        throw new DomainError('VALIDATION', 'Invalid application status.');
+      }
+      sanitized.status = input.status;
+    }
+    if (input.appliedAt !== undefined) {
+      const parsedDate = normalizeOptionalIsoDate(input.appliedAt, 'appliedAt');
+      if (parsedDate) {
+        sanitized.appliedAt = parsedDate;
+      }
+    }
+    if (input.resumeId !== undefined) {
+      const resumeId = normalizeOptionalText(input.resumeId);
+      if (!resumeId) {
+        throw new DomainError('VALIDATION', 'resumeId must be a non-empty string.');
+      }
+      sanitized.resumeId = resumeId;
+    }
+
+    const promoted = await this.jobs.promoteDraft(userId, jobId, sanitized);
+    if (!promoted) {
+      throw new DomainError('NOT_FOUND', 'Draft application not found.');
+    }
+    await invalidateCacheScopes(this.cache, jobMutationScopes(userId));
+    return promoted;
   }
 }
 

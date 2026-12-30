@@ -14,6 +14,7 @@ import { WebsiteModal } from '../components/modals/WebsiteModal.js';
 import type { CautiousApplicationMatchDto, CompanyDto, HrContactDto } from '../types/index.js';
 import { attachFormValidationAccessibility } from '../utils/formAccessibility.js';
 import { isHrLinkedToCompany } from '../utils/hrCompanies.js';
+import { getHrEmails, getHrPhones } from '../utils/hrContacts.js';
 
 interface CompanyDetailsPageProps {
   companyId: string;
@@ -435,11 +436,18 @@ export function CompanyDetailsPage({
                     ) : null}
                   </div>
                   <div className="role-sub">
-                    {hr.roleTitle || 'HR Contact'} • {hr.email || 'No email'}
-                    {hr.phone ? ` • ${hr.phone}` : ''}
-                    {hr.companyId && hr.companyId !== companyId && hr.companyName
-                      ? ` • Primary: ${hr.companyName}`
-                      : ''}
+                    {(() => {
+                      const emails = getHrEmails(hr);
+                      const phones = getHrPhones(hr);
+                      return [
+                        hr.roleTitle || 'HR Contact',
+                        emails.length > 0 ? emails.join(', ') : 'No email',
+                        ...phones,
+                        ...(hr.companyId && hr.companyId !== companyId && hr.companyName
+                          ? [`Primary: ${hr.companyName}`]
+                          : [])
+                      ].join(' • ');
+                    })()}
                   </div>
                 </div>
                 <button

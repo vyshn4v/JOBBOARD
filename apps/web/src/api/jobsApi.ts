@@ -5,6 +5,8 @@ import type {
   JobApplicationDetailDto,
   JobApplicationListItemDto,
   PaginatedResponseDto,
+  PromoteDraftJobApplicationInput,
+  UpdateDraftJobApplicationInput,
   UpdateJobApplicationInput,
   UpdateJobCautionInput
 } from '../types/index.js';
@@ -17,6 +19,7 @@ export interface JobApplicationQueryParams {
   sort?: string;
   archived?: boolean;
   cautious?: boolean;
+  draft?: boolean;
   page?: number;
   limit?: number;
 }
@@ -29,6 +32,9 @@ export interface CautionLookupQueryParams {
 
 function buildJobsQueryString(filters?: JobApplicationQueryParams): string {
   const params = new URLSearchParams();
+  if (filters?.draft) {
+    params.set('draft', 'true');
+  }
   if (filters?.archived) {
     params.set('archived', 'true');
   }
@@ -131,6 +137,32 @@ export function updateJobApplication(
     method: 'PATCH',
     body: input
   });
+}
+
+export function updateDraftJobApplication(
+  jobId: string,
+  input: UpdateDraftJobApplicationInput
+): Promise<JobApplicationDetailDto> {
+  return apiRequest<JobApplicationDetailDto>(
+    `/api/jobs/${encodeURIComponent(jobId)}/draft`,
+    {
+      method: 'PATCH',
+      body: input
+    }
+  );
+}
+
+export function promoteDraftJobApplication(
+  jobId: string,
+  input: PromoteDraftJobApplicationInput = {}
+): Promise<JobApplicationDetailDto> {
+  return apiRequest<JobApplicationDetailDto>(
+    `/api/jobs/${encodeURIComponent(jobId)}/promote`,
+    {
+      method: 'POST',
+      body: input
+    }
+  );
 }
 
 export function setJobApplicationCaution(

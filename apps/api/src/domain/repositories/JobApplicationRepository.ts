@@ -4,8 +4,11 @@ import type {
   CreateJobApplicationInput,
   JobApplicationDetailDto,
   JobApplicationListItemDto,
+  JobApplicationSource,
   PaginatedResponseDto,
   PaginationParams,
+  PromoteDraftJobApplicationInput,
+  UpdateDraftJobApplicationInput,
   UpdateJobApplicationInput
 } from '@jobboard/shared';
 
@@ -16,6 +19,13 @@ export interface JobApplicationFilters {
   sort?: 'recent' | 'company' | 'status';
   archived?: boolean;
   cautious?: boolean;
+  draft?: boolean;
+}
+
+export interface CreateJobApplicationOptions {
+  isDraft: boolean;
+  source: JobApplicationSource;
+  externalRef?: string | null;
 }
 
 export interface CautionLookupParams {
@@ -36,10 +46,24 @@ export interface JobApplicationRepository {
     userId: string,
     params: CautionLookupParams
   ): Promise<CautiousApplicationMatchDto[]>;
-  createAtomic(userId: string, input: CreateJobApplicationInput): Promise<JobApplicationDetailDto>;
+  createAtomic(
+    userId: string,
+    input: CreateJobApplicationInput,
+    options?: CreateJobApplicationOptions
+  ): Promise<JobApplicationDetailDto>;
   updateStatus(userId: string, jobId: string, nextStatus: ApplicationStatus): Promise<JobApplicationDetailDto | null>;
   addNote(userId: string, jobId: string, content: string): Promise<JobApplicationDetailDto | null>;
   update(userId: string, jobId: string, input: UpdateJobApplicationInput): Promise<JobApplicationDetailDto | null>;
+  updateDraft(
+    userId: string,
+    jobId: string,
+    input: UpdateDraftJobApplicationInput
+  ): Promise<JobApplicationDetailDto | null>;
+  promoteDraft(
+    userId: string,
+    jobId: string,
+    input: PromoteDraftJobApplicationInput
+  ): Promise<JobApplicationDetailDto | null>;
   setCaution(
     userId: string,
     jobId: string,

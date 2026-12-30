@@ -22,8 +22,16 @@
 - `GET /api/health`: DB ping and `process.memoryUsage().rss` telemetry.
 - `GET /api/auth/google`, `GET /api/auth/google/callback`, `GET /api/auth/me`, `POST /api/auth/logout`.
 - `GET /api/drive/folder`, `POST /api/drive/folder`.
-- `GET /api/jobs`, `GET /api/jobs/:id`, `POST /api/jobs`, `PATCH /api/jobs/:id`, `PATCH /api/jobs/:id/status`, `DELETE /api/jobs/:id`.
+- `GET /api/jobs`, `GET /api/jobs/:id`, `POST /api/jobs`, `PATCH /api/jobs/:id`, `PATCH /api/jobs/:id/draft`, `POST /api/jobs/:id/promote`, `PATCH /api/jobs/:id/status`, `DELETE /api/jobs/:id`.
+- `GET /api/muse/lookup`, `GET /api/muse/drafts`, `GET /api/muse/drafts/:id`, `POST /api/muse/drafts`, `PATCH /api/muse/drafts/:id` (accepts scoped `MUSE_API_KEY` via `X-API-Key` or `Authorization: Bearer`, timing-safe SHA-256 verification, strictly sandboxed to `/api/muse/*`; browser session cookies also work on `/api/muse/*`, while `MUSE_API_KEY` is rejected everywhere else).
 - `GET /api/companies`, `GET /api/companies/:id`, `POST /api/companies`, `PATCH /api/companies/:id`.
 - `GET /api/websites`, `POST /api/companies/:id/websites`, `DELETE /api/websites/:id`.
 - `GET /api/hrs`, `POST /api/hrs`, `PATCH /api/hrs/:id`, `DELETE /api/hrs/:id`.
 - `GET /api/resumes`, `POST /api/resumes/upload-session`, `POST /api/resumes`.
+
+## Draft Applications & Promotion Rules
+
+- Drafts are stored in `job_applications` with `is_draft = TRUE`, `source` (`'web'` | `'muse'`), optional unique `external_ref`, and `promoted_at`.
+- Default `GET /api/jobs` returns only live applications (`is_draft = FALSE`); pass `?draft=true` to list drafts.
+- `POST /api/muse/drafts` forces `is_draft = TRUE` and `source = 'muse'`, defaults `status` to `'SAVED'`, skips `application_status_history`, and rejects raw `newResume.driveFileId` without `driveUrl` for API-key callers.
+- `POST /api/jobs/:id/promote` requires a valid owned `resume_id` (returning `400 VALIDATION` if missing), sets `is_draft = FALSE` and `promoted_at = NOW()`, writes the initial `application_status_history` entry, and backfills `job_application_notes` when `notes` is non-empty and no note entries exist.

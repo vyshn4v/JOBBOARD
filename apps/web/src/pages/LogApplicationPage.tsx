@@ -7,6 +7,7 @@ import {
   uploadFileDirectlyToDrive
 } from '../api/resumesApi.js';
 import { CautionMatchesBanner } from '../components/common/CautionMatchesBanner.js';
+import { ContactValueListField } from '../components/common/ContactValueListField.js';
 import { HrMultiSelect } from '../components/common/HrMultiSelect.js';
 import { LocationPicker } from '../components/common/LocationPicker.js';
 import {
@@ -23,6 +24,7 @@ import {
   type ResumeDto
 } from '../types/index.js';
 import { attachFormValidationAccessibility } from '../utils/formAccessibility.js';
+import { cleanDraftContactValues } from '../utils/hrContacts.js';
 
 interface LogApplicationPageProps {
   companies: CompanyDto[];
@@ -80,8 +82,8 @@ export function LogApplicationPage({
   const [showInlineHrForm, setShowInlineHrForm] = useState(false);
   const [inlineHrName, setInlineHrName] = useState('');
   const [inlineHrRole, setInlineHrRole] = useState('');
-  const [inlineHrEmail, setInlineHrEmail] = useState('');
-  const [inlineHrPhone, setInlineHrPhone] = useState('');
+  const [inlineHrEmails, setInlineHrEmails] = useState<string[]>(['']);
+  const [inlineHrPhones, setInlineHrPhones] = useState<string[]>(['']);
   const [inlineHrLinkedin, setInlineHrLinkedin] = useState('');
 
   const [resumeMode, setResumeMode] = useState<'existing' | 'upload' | 'url'>('existing');
@@ -205,11 +207,14 @@ export function LogApplicationPage({
       setFormError('Please enter a Full Name before saving the new HR contact.');
       return;
     }
-    const cleanEmail = inlineHrEmail.trim();
-    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setFormError('Please enter a valid email address for the new HR contact.');
-      return;
+    const cleanedEmails = cleanDraftContactValues(inlineHrEmails);
+    for (const emailItem of cleanedEmails) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailItem)) {
+        setFormError('Please enter valid email addresses for the new HR contact.');
+        return;
+      }
     }
+    const cleanedPhones = cleanDraftContactValues(inlineHrPhones);
     const cleanLinkedin = inlineHrLinkedin.trim();
     if (cleanLinkedin) {
       try {
@@ -227,15 +232,17 @@ export function LogApplicationPage({
       tempId: `${Date.now()}-${Math.random()}`,
       fullName: cleanName,
       roleTitle: inlineHrRole.trim() || null,
-      email: cleanEmail || null,
-      phone: inlineHrPhone.trim() || null,
+      email: cleanedEmails[0] ?? null,
+      emails: cleanedEmails,
+      phone: cleanedPhones[0] ?? null,
+      phones: cleanedPhones,
       linkedinUrl: cleanLinkedin || null
     };
     setPendingNewHrs((prev) => [...prev, staged]);
     setInlineHrName('');
     setInlineHrRole('');
-    setInlineHrEmail('');
-    setInlineHrPhone('');
+    setInlineHrEmails(['']);
+    setInlineHrPhones(['']);
     setInlineHrLinkedin('');
     setShowInlineHrForm(false);
     onNotify(`Added HR contact ${cleanName} to this application draft.`);
@@ -798,29 +805,31 @@ export function LogApplicationPage({
                     onChange={(e) => setInlineHrRole(e.target.value)}
                   />
                 </div>
-                <div className="field">
-                  <label htmlFor="inline-hr-email">Email</label>
-                  <input
-                    id="inline-hr-email"
-                    type="email"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    placeholder="ananya@company.com"
-                    value={inlineHrEmail}
-                    onChange={(e) => setInlineHrEmail(e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="inline-hr-phone">Phone</label>
-                  <input
-                    id="inline-hr-phone"
-                    type="tel"
-                    placeholder="+91 98765 43210"
-                    value={inlineHrPhone}
-                    onChange={(e) => setInlineHrPhone(e.target.value)}
-                  />
-                </div>
+                <ContactValueListField
+                  idPrefix="inline-hr-email"
+                  namePrefix="inlineHrEmails"
+                  legend="Emails"
+                  itemLabel="Email"
+                  addLabel="+ Add email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="ananya@company.com"
+                  values={inlineHrEmails}
+                  onChange={setInlineHrEmails}
+                  errorMessage="Enter a valid email address."
+                />
+                <ContactValueListField
+                  idPrefix="inline-hr-phone"
+                  namePrefix="inlineHrPhones"
+                  legend="Phones"
+                  itemLabel="Phone"
+                  addLabel="+ Add phone"
+                  type="tel"
+                  autoComplete="tel"
+                  placeholder="+91 98765 43210"
+                  values={inlineHrPhones}
+                  onChange={setInlineHrPhones}
+                />
                 <div className="field span-two">
                   <label htmlFor="inline-hr-linkedin">LinkedIn URL</label>
                   <input

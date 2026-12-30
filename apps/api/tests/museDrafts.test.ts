@@ -1,0 +1,1000 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  APPLICATION_STATUSES,
+  WEBSITE_LABELS,
+  WORK_MODES,
+  type ApplicationStatus,
+  type CompanyDto,
+  type CreateJobApplicationInput,
+  type HrContactDto,
+  type JobApplicationDetailDto,
+  type JobApplicationListItemDto,
+  type MuseLookupResultDto,
+  type PaginatedResponseDto,
+  type PaginationParams,
+  type PromoteDraftJobApplicationInput,
+  type ResumeDto,
+  type UpdateDraftJobApplicationInput
+} from '@jobboard/shared';
+import type { Pool, PoolClient } from 'pg';
+import {
+  CreateJobApplicationUseCase,
+  ListJobApplicationsUseCase,
+  PromoteDraftJobApplicationUseCase,
+  UpdateDraftJobApplicationUseCase
+} from '../src/application/useCases/jobs/JobApplicationUseCases.js';
+import { CreateResumeUseCase } from '../src/application/useCases/resumes/ResumeUseCases.js';
+import { ResolveGoogleAccessTokenUseCase } from '../src/application/useCases/auth/ResolveGoogleAccessTokenUseCase.js';
+import type { AuthSession } from '../src/domain/entities/AuthSession.js';
+import type { User } from '../src/domain/entities/User.js';
+import { DomainError } from '../src/domain/errors/DomainError.js';
+import type { AuthSessionRepository } from '../src/domain/repositories/AuthSessionRepository.js';
+import type { CompanyRepository } from '../src/domain/repositories/CompanyRepository.js';
+import type { HrRepository } from '../src/domain/repositories/HrRepository.js';
+import type {
+  CreateJobApplicationOptions,
+  JobApplicationRepository
+} from '../src/domain/repositories/JobApplicationRepository.js';
+import type {
+  MuseLookupFilters,
+  MuseLookupRepository
+} from '../src/domain/repositories/MuseLookupRepository.js';
+import type { ResumeRepository } from '../src/domain/repositories/ResumeRepository.js';
+import type { UserRepository } from '../src/domain/repositories/UserRepository.js';
+import type { WebsiteRepository } from '../src/domain/repositories/WebsiteRepository.js';
+import type { CachePort } from '../src/domain/services/CachePort.js';
+import type { DriveStoragePort } from '../src/domain/services/DriveStoragePort.js';
+import type { GoogleOAuthPort } from '../src/domain/services/GoogleOAuthPort.js';
+import type { AppEnv } from '../src/infrastructure/config/env.js';
+import { PgCompanyRepository } from '../src/infrastructure/db/repositories/PgCompanyRepository.js';
+import { PgHrRepository } from '../src/infrastructure/db/repositories/PgHrRepository.js';
+import { PgJobApplicationRepository } from '../src/infrastructure/db/repositories/PgJobApplicationRepository.js';
+import { PgMuseLookupRepository } from '../src/infrastructure/db/repositories/PgMuseLookupRepository.js';
+import { PgResumeRepository } from '../src/infrastructure/db/repositories/PgResumeRepository.js';
+import { AesGcmCipher } from '../src/infrastructure/security/AesGcmCipher.js';
+import { CookieSigner } from '../src/infrastructure/security/CookieSigner.js';
+import { createAppServer } from '../src/interfaces/http/server.js';
+
+function paginateArray<T>(items: T[], pagination: PaginationParams): PaginatedResponseDto<T> {
+  const total = items.length;
+  const totalPages = Math.max(1, Math.ceil(total / pagination.limit));
+  const page = Math.min(Math.max(1, pagination.page), totalPages);
+  const start = (page - 1) * pagination.limit;
+  return {
+    items: items.slice(start, start + pagination.limit),
+    total,
+    page,
+    limit: pagination.limit,
+    totalPages
+  };
+}
+
+function createFakeCache(): CachePort & { invalidated: string[][] } {
+  const store = new Map<string, unknown>();
+  const invalidated: string[][] = [];
+  return {
+    invalidated,
+    async get<T>(key: string) {
+      return (store.get(key) as T | undefined) ?? null;
+    },
+    async set(key: string, value: unknown) {
+      store.set(key, value);
+    },
+    async delete(key: string) {
+      store.delete(key);
+    },
+    async invalidateScopes(scopes: readonly string[]) {
+      invalidated.push([...scopes]);
+      store.clear();
+    },
+    async checkConnectivity() {
+      return 'connected';
+    },
+    async close() {}
+  };
+}
+
+function createMuseTestHarness(museApiKey = 'muse-secret-test-key-64-bytes-long-value') {
+  const env: AppEnv = {
+    port: 0,
+    nodeEnv: 'development',
+    appOrigin: 'http://localhost:4000',
+    databaseUrl: '',
+    allowedGoogleEmail: 'vyshnavpcnaravoor@gmail.com',
+    googleClientId: 'mock-client',
+    googleClientSecret: 'mock-secret',
+    googleRedirectUri: 'http://localhost:4000/api/auth/google/callback',
+    googleDriveFolderId: '',
+    sessionSecret: 'muse-http-test-session-secret-key',
+    museApiKey
+  };
+
+  const cipher = new AesGcmCipher(env.sessionSecret);
+  const signer = new CookieSigner(env.sessionSecret);
+
+  const user: User = {
+    id: '11111111-1111-4111-8111-111111111111',
+    email: 'vyshnavpcnaravoor@gmail.com',
+    fullName: 'Vyshnav P C',
+    avatarUrl: null,
+    driveFolderId: null,
+    createdAt: new Date(),
+    updatedAt: new Date()
+  };
+
+  const session: AuthSession = {
+    id: '22222222-2222-4222-8222-222222222222',
+    userId: user.id,
+    encryptedAccessToken: cipher.encrypt('oauth-access-token'),
+    encryptedRefreshToken: cipher.encrypt('oauth-refresh-token'),
+    accessTokenExpiresAt: new Date(Date.now() + 3600_000),
+    createdAt: new Date(),
+    expiresAt: new Date(Date.now() + 86_400_000)
+  };
+
+  const companiesList: CompanyDto[] = [
+    {
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      name: 'Stripe',
+      industry: 'Fintech',
+      location: 'Bengaluru, India',
+      notes: null,
+      websites: [
+        {
+          id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          companyId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          url: 'https://stripe.com',
+          label: 'main',
+          isPrimary: true,
+          createdAt: new Date().toISOString()
+        }
+      ],
+      hrCount: 1,
+      applicationCount: 0,
+      cautiousApplicationCount: 0,
+      archivedAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }
+  ];
+
+  const hrsList: HrContactDto[] = [
+    {
+      id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      companyId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      companyName: 'Stripe',
+      fullName: 'Ananya Nair',
+      email: 'ananya@stripe.com',
+      emails: ['ananya@stripe.com'],
+      phone: null,
+      phones: [],
+      linkedinUrl: null,
+      roleTitle: 'Technical Recruiter',
+      notes: null,
+      applicationCount: 0,
+      cautiousApplicationCount: 0,
+      archivedAt: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }
+  ];
+
+  const resumesList: ResumeDto[] = [
+    {
+      id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      title: 'Backend Resume',
+      version: 2,
+      fileName: 'vyshnav_v2.pdf',
+      mimeType: 'application/pdf',
+      fileSizeBytes: 10000,
+      driveFileId: 'drive-file-2',
+      driveUrl: 'https://drive.google.com/file/d/drive-file-2/view',
+      applicationCount: 0,
+      archivedAt: null,
+      createdAt: new Date().toISOString()
+    }
+  ];
+
+  const jobsMap = new Map<string, JobApplicationDetailDto>();
+  const externalRefs = new Set<string>();
+  const cache = createFakeCache();
+  let lastLookupFilters: MuseLookupFilters | null = null;
+  let lastCreateOptions: CreateJobApplicationOptions | undefined;
+  let seq = 0;
+
+  const toListItem = (j: JobApplicationDetailDto): JobApplicationListItemDto => ({
+    id: j.id,
+    jobTitle: j.jobTitle,
+    jobUrl: j.jobUrl,
+    status: j.status,
+    appliedAt: j.appliedAt,
+    workMode: j.workMode,
+    salaryRange: j.salaryRange,
+    location: j.location,
+    notes: j.notes,
+    companyId: j.company.id,
+    companyName: j.company.name,
+    websiteId: j.selectedWebsite?.id ?? null,
+    websiteUrl: j.selectedWebsite?.url ?? null,
+    hrContacts: j.hrContacts.map((h) => ({
+      id: h.id,
+      fullName: h.fullName,
+      roleTitle: h.roleTitle,
+      email: h.email
+    })),
+    resumeId: j.resume?.id ?? null,
+    resumeTitle: j.resume?.title ?? null,
+    resumeVersion: j.resume?.version ?? null,
+    resumeDriveUrl: j.resume?.driveUrl ?? null,
+    cautionedAt: j.cautionedAt,
+    cautionReason: j.cautionReason,
+    isDraft: j.isDraft ?? false,
+    source: j.source ?? 'web',
+    externalRef: j.externalRef ?? null,
+    promotedAt: j.promotedAt ?? null,
+    archivedAt: j.archivedAt,
+    createdAt: j.createdAt,
+    updatedAt: j.updatedAt
+  });
+
+  const users: UserRepository = {
+    findById: async (id) => (id === user.id ? user : null),
+    findByEmail: async (email) => (email.toLowerCase() === user.email.toLowerCase() ? user : null),
+    upsertByEmail: async () => user,
+    updateDriveFolderId: async () => {}
+  };
+
+  const authSessions: AuthSessionRepository = {
+    create: async () => session,
+    findActiveById: async (id) => (id === session.id ? session : null),
+    updateAccessToken: async () => {},
+    deleteById: async () => {}
+  };
+
+  const companies: CompanyRepository = {
+    listByUser: async () => companiesList,
+    listPageByUser: async (_uid, _filters, pagination) => paginateArray(companiesList, pagination),
+    findById: async (_uid, id) => companiesList.find((c) => c.id === id) ?? null,
+    create: async () => companiesList[0]!,
+    update: async () => null,
+    setArchived: async () => null
+  };
+
+  const websites: WebsiteRepository = {
+    listByUser: async () => [],
+    createForCompany: async () => {
+      throw new Error('unused');
+    },
+    delete: async () => false
+  };
+
+  const hrs: HrRepository = {
+    listByUser: async () => hrsList,
+    listPageByUser: async (_uid, _filters, pagination) => paginateArray(hrsList, pagination),
+    findById: async (_uid, id) => hrsList.find((h) => h.id === id) ?? null,
+    create: async () => hrsList[0]!,
+    update: async () => null,
+    setArchived: async () => null
+  };
+
+  const resumes: ResumeRepository = {
+    listByUser: async () => resumesList,
+    listPageByUser: async (_uid, _filters, pagination) => paginateArray(resumesList, pagination),
+    findById: async (_uid, id) => resumesList.find((r) => r.id === id) ?? null,
+    getMaxVersionByBaseFileName: async () => 2,
+    create: async () => resumesList[0]!,
+    setArchived: async () => null
+  };
+
+  const jobs: JobApplicationRepository = {
+    listByUser: async (_uid, filters) => {
+      const wantDraft = filters?.draft === true;
+      const wantArchived = filters?.archived === true;
+      return Array.from(jobsMap.values())
+        .filter((j) => Boolean(j.isDraft) === wantDraft)
+        .filter((j) => (j.archivedAt !== null) === wantArchived)
+        .map(toListItem);
+    },
+    listPageByUser: async (_uid, filters, pagination) => {
+      const wantDraft = filters.draft === true;
+      const wantArchived = filters.archived === true;
+      const items = Array.from(jobsMap.values())
+        .filter((j) => Boolean(j.isDraft) === wantDraft)
+        .filter((j) => (j.archivedAt !== null) === wantArchived)
+        .map(toListItem);
+      return paginateArray(items, pagination);
+    },
+    findDetailById: async (_uid, id) => jobsMap.get(id) ?? null,
+    findCautiousMatches: async () => [],
+    createAtomic: async (_uid, input: CreateJobApplicationInput, options) => {
+      lastCreateOptions = options;
+      const extRef = options?.externalRef ?? input.externalRef ?? null;
+      if (extRef && externalRefs.has(extRef.toLowerCase())) {
+        throw new DomainError(
+          'CONFLICT',
+          'A draft or application with this externalRef already exists.'
+        );
+      }
+      seq += 1;
+      const id = `eeeeeeee-eeee-4eee-8eee-eeeeeeeeee0${seq}`;
+      const comp = input.companyId
+        ? companiesList.find((c) => c.id === input.companyId)
+        : {
+            ...companiesList[0]!,
+            id: `aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa0${seq}`,
+            name: input.newCompany?.name ?? 'New Co',
+            websites: []
+          };
+      if (!comp) {
+        throw new DomainError('NOT_FOUND', 'Selected company not found.');
+      }
+      const isDraft = options?.isDraft ?? input.isDraft ?? false;
+      const resume = input.resumeId
+        ? (resumesList.find((r) => r.id === input.resumeId) ?? null)
+        : null;
+      const detail: JobApplicationDetailDto = {
+        id,
+        jobTitle: input.jobTitle,
+        jobUrl: input.jobUrl ?? null,
+        status: input.status ?? (isDraft ? 'SAVED' : 'APPLIED'),
+        appliedAt: input.appliedAt ?? '2026-12-30',
+        workMode: input.workMode ?? null,
+        salaryRange: input.salaryRange ?? null,
+        location: input.location ?? null,
+        notes: input.notes ?? null,
+        company: {
+          id: comp.id,
+          name: comp.name,
+          industry: comp.industry,
+          location: comp.location,
+          notes: comp.notes,
+          websites: comp.websites,
+          cautiousApplicationCount: 0
+        },
+        selectedWebsite: comp.websites[0] ?? null,
+        hrContacts: (input.hrContactIds ?? [])
+          .map((hrId) => hrsList.find((h) => h.id === hrId))
+          .filter((h): h is HrContactDto => h !== undefined),
+        resume,
+        statusHistory: isDraft
+          ? []
+          : [
+              {
+                id: 'sh-1',
+                fromStatus: null,
+                toStatus: input.status ?? 'APPLIED',
+                changedAt: new Date().toISOString()
+              }
+            ],
+        noteEntries: [],
+        cautionedAt: null,
+        cautionReason: null,
+        isDraft,
+        source: options?.source ?? 'web',
+        externalRef: extRef,
+        promotedAt: null,
+        archivedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+      jobsMap.set(id, detail);
+      if (extRef) {
+        externalRefs.add(extRef.toLowerCase());
+      }
+      return detail;
+    },
+    updateStatus: async (_uid, id, nextStatus: ApplicationStatus) => {
+      const job = jobsMap.get(id);
+      if (!job) return null;
+      if (job.isDraft) {
+        throw new DomainError(
+          'CONFLICT',
+          'Move this draft to applications before updating its status.'
+        );
+      }
+      job.status = nextStatus;
+      return job;
+    },
+    addNote: async () => null,
+    update: async () => null,
+    updateDraft: async (_uid, id, input: UpdateDraftJobApplicationInput) => {
+      const job = jobsMap.get(id);
+      if (!job) return null;
+      if (!job.isDraft) {
+        throw new DomainError('CONFLICT', 'Application has already been moved out of drafts.');
+      }
+      if (job.archivedAt !== null) {
+        throw new DomainError('CONFLICT', 'Restore this archived draft before updating it.');
+      }
+      if (input.jobTitle !== undefined) job.jobTitle = input.jobTitle;
+      if (input.notes !== undefined) job.notes = input.notes;
+      if (input.status !== undefined) job.status = input.status;
+      if (input.resumeId !== undefined) {
+        job.resume = input.resumeId
+          ? (resumesList.find((r) => r.id === input.resumeId) ?? null)
+          : null;
+      }
+      if (input.companyId !== undefined) {
+        const comp = companiesList.find((c) => c.id === input.companyId);
+        if (comp) {
+          job.company = {
+            id: comp.id,
+            name: comp.name,
+            industry: comp.industry,
+            location: comp.location,
+            notes: comp.notes,
+            websites: comp.websites,
+            cautiousApplicationCount: 0
+          };
+          job.selectedWebsite = null;
+        }
+      }
+      job.updatedAt = new Date().toISOString();
+      return job;
+    },
+    promoteDraft: async (_uid, id, input: PromoteDraftJobApplicationInput) => {
+      const job = jobsMap.get(id);
+      if (!job) return null;
+      if (!job.isDraft) {
+        throw new DomainError('CONFLICT', 'Application is already published.');
+      }
+      const effectiveResume = input.resumeId
+        ? (resumesList.find((r) => r.id === input.resumeId) ?? null)
+        : job.resume;
+      if (!effectiveResume) {
+        throw new DomainError(
+          'VALIDATION',
+          'Attach a resume before moving this draft to applications.'
+        );
+      }
+      job.resume = effectiveResume;
+      job.isDraft = false;
+      job.promotedAt = new Date().toISOString();
+      if (input.status) job.status = input.status;
+      if (input.appliedAt) job.appliedAt = input.appliedAt;
+      job.statusHistory = [
+        {
+          id: 'sh-promoted',
+          fromStatus: null,
+          toStatus: job.status,
+          changedAt: job.promotedAt
+        }
+      ];
+      return job;
+    },
+    setCaution: async (_uid, id) => {
+      const job = jobsMap.get(id);
+      if (!job) return null;
+      if (job.isDraft) {
+        throw new DomainError(
+          'CONFLICT',
+          'Move this draft to applications before setting a caution flag.'
+        );
+      }
+      return job;
+    },
+    setArchived: async (_uid, id, archived) => {
+      const job = jobsMap.get(id);
+      if (!job) return null;
+      job.archivedAt = archived ? new Date().toISOString() : null;
+      return job;
+    }
+  };
+
+  const museLookup: MuseLookupRepository = {
+    lookup: async (_uid, filters): Promise<MuseLookupResultDto> => {
+      lastLookupFilters = filters;
+      return {
+        companies: companiesList.map((c) => ({
+          id: c.id,
+          name: c.name,
+          industry: c.industry,
+          location: c.location,
+          notes: c.notes,
+          websites: c.websites,
+          hrCount: c.hrCount,
+          applicationCount: c.applicationCount,
+          cautiousApplicationCount: c.cautiousApplicationCount,
+          exactMatch: true
+        })),
+        hrContacts: hrsList.map((h) => ({
+          id: h.id,
+          companyId: h.companyId,
+          companyName: h.companyName,
+          fullName: h.fullName,
+          email: h.email,
+          emails: h.emails ?? [],
+          phone: h.phone,
+          phones: h.phones ?? [],
+          linkedinUrl: h.linkedinUrl,
+          roleTitle: h.roleTitle,
+          applicationCount: h.applicationCount,
+          cautiousApplicationCount: h.cautiousApplicationCount,
+          linkedCompanies: [],
+          exactMatch: false
+        })),
+        resumes: resumesList.map((r) => ({
+          id: r.id,
+          title: r.title,
+          version: r.version,
+          fileName: r.fileName,
+          driveUrl: r.driveUrl,
+          createdAt: r.createdAt
+        })),
+        existingJobs: [],
+        existingDrafts: Array.from(jobsMap.values())
+          .filter((j) => j.isDraft)
+          .map((j) => ({
+            id: j.id,
+            jobTitle: j.jobTitle,
+            jobUrl: j.jobUrl,
+            externalRef: j.externalRef ?? null,
+            companyId: j.company.id,
+            companyName: j.company.name,
+            status: j.status,
+            hasResume: j.resume !== null,
+            source: j.source ?? 'muse',
+            updatedAt: j.updatedAt,
+            matchedBy: ['externalRef']
+          })),
+        cautiousMatches: [],
+        schemaHints: {
+          statuses: APPLICATION_STATUSES,
+          workModes: WORK_MODES,
+          websiteLabels: WEBSITE_LABELS,
+          defaultDraftStatus: 'SAVED',
+          companyRule: 'Provide either companyId or newCompany, never both.'
+        }
+      };
+    }
+  };
+
+  const googleOAuth: GoogleOAuthPort = {
+    buildAuthorizationUrl: () => '',
+    exchangeCode: async () => ({
+      accessToken: 'token',
+      refreshToken: null,
+      expiresInSeconds: 3600
+    }),
+    refreshAccessToken: async () => ({ accessToken: 'token', expiresInSeconds: 3600 }),
+    fetchUserProfile: async () => ({
+      email: user.email,
+      emailVerified: true,
+      name: user.fullName,
+      picture: null
+    })
+  };
+
+  const driveStorage: DriveStoragePort = {
+    ensureResumesFolder: async () => 'folder-1',
+    createResumableUploadUrl: async () => 'https://upload.example',
+    getFileMetadata: async (_t, id) => ({
+      id,
+      name: 'cv.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 123,
+      webViewLink: `https://drive.google.com/file/d/${id}/view`
+    })
+  };
+
+  const server = createAppServer({
+    env,
+    pool: null,
+    databaseHealth: { checkConnectivity: async () => 'connected' },
+    cache,
+    users,
+    authSessions,
+    companies,
+    websites,
+    hrs,
+    resumes,
+    jobs,
+    museLookup,
+    googleOAuth,
+    driveStorage
+  });
+
+  const sessionCookie = `jobboard_sid=${encodeURIComponent(signer.sign(session.id))}`;
+  return {
+    server,
+    cache,
+    sessionCookie,
+    museApiKey,
+    companiesList,
+    hrsList,
+    resumesList,
+    jobsMap,
+    getLastLookupFilters: () => lastLookupFilters,
+    getLastCreateOptions: () => lastCreateOptions
+  };
+}
+
+test('Muse API auth is strictly scoped to /api/muse/* and supports X-API-Key and Bearer', async () => {
+  const harness = createMuseTestHarness();
+  await new Promise<void>((resolve) => harness.server.listen(0, resolve));
+  const address = harness.server.address();
+  const baseUrl = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+
+  try {
+    const blockedJobs = await fetch(`${baseUrl}/api/jobs`, {
+      headers: { 'X-API-Key': harness.museApiKey }
+    });
+    assert.equal(blockedJobs.status, 401);
+
+    const blockedBearerJobs = await fetch(`${baseUrl}/api/jobs`, {
+      headers: { Authorization: `Bearer ${harness.museApiKey}` }
+    });
+    assert.equal(blockedBearerJobs.status, 401);
+
+    const blockedPromote = await fetch(
+      `${baseUrl}/api/jobs/eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01/promote`,
+      {
+        method: 'POST',
+        headers: { 'X-API-Key': harness.museApiKey }
+      }
+    );
+    assert.equal(blockedPromote.status, 401);
+
+    const badKeyNoFallback = await fetch(`${baseUrl}/api/muse/lookup`, {
+      headers: {
+        'X-API-Key': 'wrong-key',
+        Cookie: harness.sessionCookie
+      }
+    });
+    assert.equal(badKeyNoFallback.status, 401);
+
+    const xApiKeyLookup = await fetch(
+      `${baseUrl}/api/muse/lookup?companyName=Stripe&websiteUrl=https://www.careers.stripe.com/jobs/1&limit=10`,
+      { headers: { 'X-API-Key': harness.museApiKey } }
+    );
+    assert.equal(xApiKeyLookup.status, 200);
+    const lookupBody = (await xApiKeyLookup.json()) as MuseLookupResultDto;
+    assert.equal(lookupBody.companies[0]?.name, 'Stripe');
+    assert.equal(lookupBody.schemaHints.defaultDraftStatus, 'SAVED');
+    assert.equal(harness.getLastLookupFilters()?.websiteHost, 'careers.stripe.com');
+    assert.equal(harness.getLastLookupFilters()?.limit, 10);
+
+    const bearerLookup = await fetch(`${baseUrl}/api/muse/lookup`, {
+      headers: { Authorization: `Bearer ${harness.museApiKey}` }
+    });
+    assert.equal(bearerLookup.status, 200);
+
+    const invalidLimit = await fetch(`${baseUrl}/api/muse/lookup?limit=999`, {
+      headers: { 'X-API-Key': harness.museApiKey }
+    });
+    assert.equal(invalidLimit.status, 400);
+  } finally {
+    harness.server.close();
+  }
+});
+
+test('Unconfigured MUSE_API_KEY fails closed with 401 on API-key requests', async () => {
+  const harness = createMuseTestHarness('');
+  await new Promise<void>((resolve) => harness.server.listen(0, resolve));
+  const address = harness.server.address();
+  const baseUrl = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+
+  try {
+    const res = await fetch(`${baseUrl}/api/muse/lookup`, {
+      headers: { 'X-API-Key': 'anything' }
+    });
+    assert.equal(res.status, 401);
+
+    const unauth = await fetch(`${baseUrl}/api/muse/lookup`);
+    assert.equal(unauth.status, 401);
+  } finally {
+    harness.server.close();
+  }
+});
+
+test('Muse draft lifecycle enforces isolation, update rules, and resume-gated promotion', async () => {
+  const harness = createMuseTestHarness();
+  await new Promise<void>((resolve) => harness.server.listen(0, resolve));
+  const address = harness.server.address();
+  const baseUrl = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+
+  try {
+    const driveIdOnlyRes = await fetch(`${baseUrl}/api/muse/drafts`, {
+      method: 'POST',
+      headers: {
+        'X-API-Key': harness.museApiKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        jobTitle: 'Backend Engineer',
+        companyId: harness.companiesList[0]!.id,
+        newResume: { title: 'CV', driveFileId: 'drive-123' }
+      })
+    });
+    assert.equal(driveIdOnlyRes.status, 400);
+
+    const createRes = await fetch(`${baseUrl}/api/muse/drafts`, {
+      method: 'POST',
+      headers: {
+        'X-API-Key': harness.museApiKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        externalRef: 'muse:stripe:101',
+        jobTitle: 'Staff Backend Engineer',
+        jobUrl: 'https://stripe.com/jobs/101',
+        companyId: harness.companiesList[0]!.id,
+        hrContactIds: [harness.hrsList[0]!.id],
+        isDraft: false,
+        notes: 'Initial Muse draft'
+      })
+    });
+    assert.equal(createRes.status, 201);
+    const created = (await createRes.json()) as JobApplicationDetailDto;
+    assert.equal(created.isDraft, true);
+    assert.equal(created.source, 'muse');
+    assert.equal(created.status, 'SAVED');
+    assert.equal(created.statusHistory.length, 0);
+    assert.equal(harness.getLastCreateOptions()?.isDraft, true);
+    assert.equal(harness.getLastCreateOptions()?.source, 'muse');
+
+    const dupRefRes = await fetch(`${baseUrl}/api/muse/drafts`, {
+      method: 'POST',
+      headers: {
+        'X-API-Key': harness.museApiKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        externalRef: 'muse:stripe:101',
+        jobTitle: 'Duplicate',
+        companyId: harness.companiesList[0]!.id
+      })
+    });
+    assert.equal(dupRefRes.status, 409);
+
+    const liveJobsBefore = (await (
+      await fetch(`${baseUrl}/api/jobs`, { headers: { Cookie: harness.sessionCookie } })
+    ).json()) as JobApplicationListItemDto[];
+    assert.equal(liveJobsBefore.length, 0);
+
+    const draftJobs = (await (
+      await fetch(`${baseUrl}/api/jobs?draft=true`, { headers: { Cookie: harness.sessionCookie } })
+    ).json()) as JobApplicationListItemDto[];
+    assert.equal(draftJobs.length, 1);
+    assert.equal(draftJobs[0]?.id, created.id);
+
+    const statusBlocked = await fetch(`${baseUrl}/api/jobs/${created.id}/status`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: harness.sessionCookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ status: 'APPLIED' })
+    });
+    assert.equal(statusBlocked.status, 409);
+
+    const cautionBlocked = await fetch(`${baseUrl}/api/jobs/${created.id}/caution`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: harness.sessionCookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ cautious: true, reason: 'test' })
+    });
+    assert.equal(cautionBlocked.status, 409);
+
+    const patchDraftRes = await fetch(`${baseUrl}/api/muse/drafts/${created.id}`, {
+      method: 'PATCH',
+      headers: {
+        'X-API-Key': harness.museApiKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        jobTitle: 'Senior Backend Engineer',
+        notes: 'Updated details by Muse'
+      })
+    });
+    assert.equal(patchDraftRes.status, 200);
+    const patchedDraft = (await patchDraftRes.json()) as JobApplicationDetailDto;
+    assert.equal(patchedDraft.jobTitle, 'Senior Backend Engineer');
+    assert.equal(patchedDraft.notes, 'Updated details by Muse');
+
+    const promoteNoResume = await fetch(`${baseUrl}/api/jobs/${created.id}/promote`, {
+      method: 'POST',
+      headers: { Cookie: harness.sessionCookie }
+    });
+    assert.equal(promoteNoResume.status, 400);
+
+    const attachResumeRes = await fetch(`${baseUrl}/api/jobs/${created.id}/draft`, {
+      method: 'PATCH',
+      headers: {
+        Cookie: harness.sessionCookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ resumeId: harness.resumesList[0]!.id })
+    });
+    assert.equal(attachResumeRes.status, 200);
+
+    const promoteRes = await fetch(`${baseUrl}/api/jobs/${created.id}/promote`, {
+      method: 'POST',
+      headers: {
+        Cookie: harness.sessionCookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ status: 'APPLIED', appliedAt: '2026-12-30' })
+    });
+    assert.equal(promoteRes.status, 200);
+    const promoted = (await promoteRes.json()) as JobApplicationDetailDto;
+    assert.equal(promoted.isDraft, false);
+    assert.equal(promoted.status, 'APPLIED');
+    assert.equal(promoted.statusHistory.length, 1);
+    assert.ok(promoted.promotedAt);
+
+    const musePatchAfterPromote = await fetch(`${baseUrl}/api/muse/drafts/${created.id}`, {
+      method: 'PATCH',
+      headers: {
+        'X-API-Key': harness.museApiKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ jobTitle: 'Should Fail' })
+    });
+    assert.equal(musePatchAfterPromote.status, 409);
+
+    const museGetAfterPromote = await fetch(`${baseUrl}/api/muse/drafts/${created.id}`, {
+      headers: { 'X-API-Key': harness.museApiKey }
+    });
+    assert.equal(museGetAfterPromote.status, 404);
+
+    const liveJobsAfter = (await (
+      await fetch(`${baseUrl}/api/jobs`, { headers: { Cookie: harness.sessionCookie } })
+    ).json()) as JobApplicationListItemDto[];
+    assert.equal(liveJobsAfter.length, 1);
+    assert.equal(liveJobsAfter[0]?.id, created.id);
+  } finally {
+    harness.server.close();
+  }
+});
+
+test('Repositories isolate is_draft rows from live lists, counts, and caution lookups', async () => {
+  const capturedSql: string[] = [];
+  const fakeClient = {
+    query: async (sql: string) => {
+      capturedSql.push(sql);
+      return { rows: [], rowCount: 0 };
+    },
+    release() {}
+  } as unknown as PoolClient;
+  const fakePool = {
+    query: async (sql: string) => {
+      capturedSql.push(sql);
+      return { rows: [], rowCount: 0 };
+    },
+    connect: async () => fakeClient
+  } as unknown as Pool;
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const companyId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+  await new PgJobApplicationRepository(fakePool).listByUser(userId);
+  assert.match(capturedSql[0] ?? '', /j\.is_draft = FALSE/);
+
+  capturedSql.length = 0;
+  await new PgJobApplicationRepository(fakePool).listByUser(userId, { draft: true });
+  assert.match(capturedSql[0] ?? '', /j\.is_draft = TRUE/);
+  assert.match(capturedSql[0] ?? '', /ORDER BY j\.updated_at DESC/);
+
+  capturedSql.length = 0;
+  await new PgJobApplicationRepository(fakePool).findCautiousMatches(userId, { companyId });
+  assert.match(capturedSql[0] ?? '', /j\.is_draft = FALSE/);
+
+  capturedSql.length = 0;
+  await new PgCompanyRepository(fakePool).listByUser(userId);
+  assert.equal((capturedSql[0] ?? '').match(/j\.is_draft = FALSE/g)?.length, 3);
+
+  capturedSql.length = 0;
+  await new PgHrRepository(fakePool).listByUser(userId, { companyId, query: 'stripe' });
+  assert.ok(((capturedSql[0] ?? '').match(/is_draft = FALSE/g)?.length ?? 0) >= 5);
+
+  capturedSql.length = 0;
+  await new PgResumeRepository(fakePool).listByUser(userId);
+  assert.match(capturedSql[0] ?? '', /j\.is_draft = FALSE/);
+
+  capturedSql.length = 0;
+  await new PgMuseLookupRepository(fakePool).lookup(userId, { companyName: 'Stripe', limit: 10 });
+  assert.equal(capturedSql.length, 1);
+  assert.match(capturedSql[0] ?? '', /j\.is_draft = TRUE/);
+  assert.match(capturedSql[0] ?? '', /j\.is_draft = FALSE/);
+});
+
+test('Use cases validate UpdateDraft inputs and invalidate cache scopes', async () => {
+  const cache = createFakeCache();
+  const repo: JobApplicationRepository = {
+    listByUser: async () => [],
+    listPageByUser: async (_uid, _f, p) => ({ items: [], total: 0, page: 1, limit: p.limit, totalPages: 1 }),
+    findDetailById: async () => null,
+    findCautiousMatches: async () => [],
+    createAtomic: async () => {
+      throw new Error('unused');
+    },
+    updateStatus: async () => null,
+    addNote: async () => null,
+    update: async () => null,
+    updateDraft: async () => null,
+    promoteDraft: async () => null,
+    setCaution: async () => null,
+    setArchived: async () => null
+  };
+  const resumeUseCase = new CreateResumeUseCase(
+    {
+      listByUser: async () => [],
+      listPageByUser: async (_uid, _f, p) => ({ items: [], total: 0, page: 1, limit: p.limit, totalPages: 1 }),
+      findById: async () => null,
+      getMaxVersionByBaseFileName: async () => 0,
+      create: async () => {
+        throw new Error('unused');
+      },
+      setArchived: async () => null
+    },
+    {
+      ensureResumesFolder: async () => 'f',
+      createResumableUploadUrl: async () => 'u',
+      getFileMetadata: async () => ({
+        id: '1',
+        name: 'a.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 1,
+        webViewLink: 'https://drive.google.com/file/d/1/view'
+      })
+    },
+    new ResolveGoogleAccessTokenUseCase(
+      {
+        create: async () => {
+          throw new Error('unused');
+        },
+        findActiveById: async () => null,
+        updateAccessToken: async () => {},
+        deleteById: async () => {}
+      },
+      {
+        buildAuthorizationUrl: () => '',
+        exchangeCode: async () => ({ accessToken: '', refreshToken: null, expiresInSeconds: 0 }),
+        refreshAccessToken: async () => ({ accessToken: '', expiresInSeconds: 0 }),
+        fetchUserProfile: async () => ({ email: '', emailVerified: false, name: null, picture: null })
+      },
+      new AesGcmCipher('test-secret-for-use-case-validation')
+    )
+  );
+
+  const updateDraft = new UpdateDraftJobApplicationUseCase(repo, resumeUseCase, cache);
+  await assert.rejects(
+    () =>
+      updateDraft.execute('u1', '', 'j1', {
+        companyId: 'c1',
+        newCompany: { name: 'Stripe' }
+      }),
+    (err: unknown) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+
+  const promote = new PromoteDraftJobApplicationUseCase(repo, cache);
+  await assert.rejects(
+    () => promote.execute('u1', 'j1', { status: 'NOT_A_STATUS' as ApplicationStatus }),
+    (err: unknown) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+
+  const listJobs = new ListJobApplicationsUseCase(repo, cache);
+  await assert.rejects(
+    () => listJobs.execute('u1', { draft: 'maybe' }),
+    (err: unknown) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+
+  const createJob = new CreateJobApplicationUseCase(repo, resumeUseCase, cache);
+  await assert.rejects(
+    () =>
+      createJob.execute(
+        'u1',
+        '',
+        {
+          jobTitle: 'Engineer',
+          companyId: 'c1',
+          externalRef: 'x'.repeat(201)
+        },
+        { forceDraft: true, source: 'muse', allowDriveVerification: false }
+      ),
+    (err: unknown) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+});

@@ -183,6 +183,7 @@ test('PgJobApplicationRepository detail query uses grouped HR count join', async
   assert.match(capturedSql, /GROUP BY jah2\.hr_contact_id/);
   assert.match(capturedSql, /COALESCE\(hr_counts\.application_count, 0\)/);
   assert.match(capturedSql, /COALESCE\(hr_counts\.cautious_application_count, 0\)/);
+  assert.match(capturedSql, /FROM hr_contact_methods m/);
   assert.equal(capturedSql.includes('WHERE jah2.hr_contact_id = h.id'), false);
 });
 
@@ -227,10 +228,14 @@ test('PgHrRepository and PgCompanyRepository include cross-company application H
 
   assert.equal(hrQueries.length, 2);
   assert.match(hrQueries[0]!.sql, /AS linked_companies/);
+  assert.match(hrQueries[0]!.sql, /AS emails/);
+  assert.match(hrQueries[0]!.sql, /AS phones/);
+  assert.match(hrQueries[0]!.sql, /FROM hr_contact_methods hm_q/);
   assert.match(hrQueries[0]!.sql, /j_c\.company_id = \$2/);
   assert.match(hrQueries[0]!.sql, /c_q\.name ILIKE \$3/);
   assert.match(hrQueries[1]!.sql, /AS linked_applications/);
   assert.match(hrQueries[1]!.sql, /AS linked_companies/);
+  assert.match(hrQueries[1]!.sql, /FROM hr_contact_methods m/);
 
   let companySql = '';
   const companyPool = {

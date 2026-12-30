@@ -204,6 +204,109 @@ test('Company, Website, and HR use cases validate inputs and map NOT_FOUND clean
     () => new SetHrArchiveUseCase(hrsRepo).execute('u1', 'missing', true),
     (err) => err instanceof DomainError && err.code === 'NOT_FOUND'
   );
+
+  let createdHrPayload: unknown = null;
+  let updatedHrPayload: unknown = null;
+  const capturingHrsRepo: HrRepository = {
+    ...hrsRepo,
+    create: async (_uid, input) => {
+      createdHrPayload = input;
+      return {
+        ...dummyHr,
+        fullName: input.fullName,
+        email: input.email ?? null,
+        emails: input.emails ?? [],
+        phone: input.phone ?? null,
+        phones: input.phones ?? []
+      };
+    },
+    update: async (_uid, _hid, input) => {
+      updatedHrPayload = input;
+      return {
+        ...dummyHr,
+        email: input.email ?? dummyHr.email,
+        emails: input.emails ?? dummyHr.emails ?? [],
+        phone: input.phone ?? dummyHr.phone,
+        phones: input.phones ?? dummyHr.phones ?? []
+      };
+    }
+  };
+
+  await new CreateHrContactUseCase(capturingHrsRepo).execute('u1', {
+    fullName: 'Ava Recruiter',
+    emails: ['  ava@stripe.com ', 'AVA@STRIPE.COM', '', 'ava.alt@stripe.com'],
+    phones: [' +91 98765 43210 ', '', '+91 98765 43210', '+91 91234 56789']
+  });
+  assert.deepEqual(createdHrPayload, {
+    companyId: null,
+    fullName: 'Ava Recruiter',
+    email: 'ava@stripe.com',
+    emails: ['ava@stripe.com', 'ava.alt@stripe.com'],
+    phone: '+91 98765 43210',
+    phones: ['+91 98765 43210', '+91 91234 56789'],
+    linkedinUrl: null,
+    roleTitle: null,
+    notes: null
+  });
+
+  await new CreateHrContactUseCase(capturingHrsRepo).execute('u1', {
+    fullName: 'Legacy Single',
+    email: 'single@stripe.com',
+    phone: '+1 555 0100'
+  });
+  assert.deepEqual(createdHrPayload, {
+    companyId: null,
+    fullName: 'Legacy Single',
+    email: 'single@stripe.com',
+    emails: ['single@stripe.com'],
+    phone: '+1 555 0100',
+    phones: ['+1 555 0100'],
+    linkedinUrl: null,
+    roleTitle: null,
+    notes: null
+  });
+
+  await assert.rejects(
+    () =>
+      new CreateHrContactUseCase(capturingHrsRepo).execute('u1', {
+        fullName: 'Bad Multi',
+        emails: ['ok@stripe.com', 'not-valid']
+      }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await assert.rejects(
+    () =>
+      new CreateHrContactUseCase(capturingHrsRepo).execute('u1', {
+        fullName: 'Too Many',
+        phones: Array.from({ length: 21 }, (_, idx) => `+1 555 01${String(idx).padStart(2, '0')}`)
+      }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await assert.rejects(
+    () =>
+      new UpdateHrContactUseCase(capturingHrsRepo).execute('u1', 'h1', {
+        emails: 'ava@stripe.com' as unknown as string[]
+      }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+
+  await new UpdateHrContactUseCase(capturingHrsRepo).execute('u1', 'h1', {
+    emails: ['primary@stripe.com', 'secondary@stripe.com'],
+    phones: ['+1 555 0101', '+1 555 0102']
+  });
+  assert.deepEqual(updatedHrPayload, {
+    email: 'primary@stripe.com',
+    emails: ['primary@stripe.com', 'secondary@stripe.com'],
+    phone: '+1 555 0101',
+    phones: ['+1 555 0101', '+1 555 0102']
+  });
+
+  await new UpdateHrContactUseCase(capturingHrsRepo).execute('u1', 'h1', {
+    email: 'legacy-primary@stripe.com'
+  });
+  assert.deepEqual(updatedHrPayload, {
+    email: 'legacy-primary@stripe.com'
+  });
 });
 
 test('Job application use cases enforce status, date, company XOR, and resume rules', async () => {
@@ -263,6 +366,8 @@ test('Job application use cases enforce status, date, company XOR, and resume ru
     updateStatus: async () => null,
     addNote: async () => null,
     update: async () => null,
+    updateDraft: async () => null,
+    promoteDraft: async () => null,
     setCaution: async (_uid, jobId, cautious, reason) => {
       capturedSetCaution = { jobId, cautious, reason };
       if (jobId === 'missing') {

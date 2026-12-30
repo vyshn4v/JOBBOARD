@@ -193,6 +193,7 @@ export function Navbar({
 
   const navItems: Array<{ label: string; path: string; view: AppRoute['view'] }> = [
     { label: 'Applications', path: '/', view: 'applications' },
+    { label: 'Drafts', path: '/drafts', view: 'drafts' },
     { label: 'Companies', path: '/companies', view: 'companies' },
     { label: 'HR Contacts', path: '/hrs', view: 'hrs' },
     { label: 'Resumes', path: '/resumes', view: 'resumes' },

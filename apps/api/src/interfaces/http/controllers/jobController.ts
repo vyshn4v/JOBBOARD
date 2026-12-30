@@ -1,6 +1,8 @@
 import type {
   AddJobApplicationNoteInput,
   CreateJobApplicationInput,
+  PromoteDraftJobApplicationInput,
+  UpdateDraftJobApplicationInput,
   UpdateJobApplicationInput,
   UpdateJobArchiveInput,
   UpdateJobCautionInput,
@@ -12,11 +14,14 @@ import type {
   FindCautiousMatchesUseCase,
   GetJobApplicationDetailUseCase,
   ListJobApplicationsUseCase,
+  PromoteDraftJobApplicationUseCase,
   SetJobArchiveUseCase,
   SetJobCautionUseCase,
+  UpdateDraftJobApplicationUseCase,
   UpdateJobApplicationUseCase,
   UpdateJobStatusUseCase
 } from '../../../application/useCases/jobs/JobApplicationUseCases.js';
+import { DomainError } from '../../../domain/errors/DomainError.js';
 import { requireAuthContext, requireRouteParam, sendJson } from '../context.js';
 import { readJsonBody } from '../requestBody.js';
 import type { RouteHandler } from '../router.js';
@@ -27,6 +32,8 @@ export interface JobControllerDependencies {
   findCautiousMatches: FindCautiousMatchesUseCase;
   createJob: CreateJobApplicationUseCase;
   updateJob: UpdateJobApplicationUseCase;
+  updateDraft: UpdateDraftJobApplicationUseCase;
+  promoteDraft: PromoteDraftJobApplicationUseCase;
   updateJobStatus: UpdateJobStatusUseCase;
   addJobNote: AddJobApplicationNoteUseCase;
   setJobCaution: SetJobCautionUseCase;
@@ -39,10 +46,23 @@ export interface JobController {
   getById: RouteHandler;
   create: RouteHandler;
   update: RouteHandler;
+  updateDraft: RouteHandler;
+  promoteDraft: RouteHandler;
   updateStatus: RouteHandler;
   addNote: RouteHandler;
   setCaution: RouteHandler;
   setArchived: RouteHandler;
+}
+
+async function readOptionalJsonBody<T extends object>(req: Parameters<typeof readJsonBody>[0]): Promise<T> {
+  try {
+    return await readJsonBody<T>(req);
+  } catch (error) {
+    if (error instanceof DomainError && error.message === 'Request body is required.') {
+      return {} as T;
+    }
+    throw error;
+  }
 }
 
 export function createJobController(deps: JobControllerDependencies): JobController {
@@ -56,6 +76,7 @@ export function createJobController(deps: JobControllerDependencies): JobControl
         sort: ctx.url.searchParams.get('sort') ?? undefined,
         archived: ctx.url.searchParams.get('archived') ?? undefined,
         cautious: ctx.url.searchParams.get('cautious') ?? undefined,
+        draft: ctx.url.searchParams.get('draft') ?? undefined,
         page: ctx.url.searchParams.get('page') ?? undefined,
         limit: ctx.url.searchParams.get('limit') ?? undefined
       });
@@ -92,6 +113,24 @@ export function createJobController(deps: JobControllerDependencies): JobControl
       const body = await readJsonBody<UpdateJobApplicationInput>(ctx.req);
       const updated = await deps.updateJob.execute(auth.userId, jobId, body);
       sendJson(ctx.res, 200, updated);
+    },
+
+    async updateDraft(ctx) {
+      const auth = requireAuthContext(ctx);
+      const jobId = requireRouteParam(ctx, 'id');
+      const body = await readJsonBody<UpdateDraftJobApplicationInput>(ctx.req);
+      const updated = await deps.updateDraft.execute(auth.userId, auth.sessionId, jobId, body, {
+        allowDriveVerification: true
+      });
+      sendJson(ctx.res, 200, updated);
+    },
+
+    async promoteDraft(ctx) {
+      const auth = requireAuthContext(ctx);
+      const jobId = requireRouteParam(ctx, 'id');
+      const body = await readOptionalJsonBody<PromoteDraftJobApplicationInput>(ctx.req);
+      const promoted = await deps.promoteDraft.execute(auth.userId, jobId, body);
+      sendJson(ctx.res, 200, promoted);
     },
 
     async updateStatus(ctx) {

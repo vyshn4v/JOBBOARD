@@ -3,6 +3,8 @@ export * from '@jobboard/shared';
 export type AppRoute =
   | { view: 'login' }
   | { view: 'applications' }
+  | { view: 'drafts' }
+  | { view: 'draftDetails'; jobId: string }
   | { view: 'archive' }
   | { view: 'log' }
   | { view: 'details'; jobId: string }

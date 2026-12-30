@@ -8,10 +8,17 @@ import { fetchCautiousMatches } from '../api/jobsApi.js';
 import { CautionBadge } from '../components/common/CautionBadge.js';
 import { CautionMatchesBanner } from '../components/common/CautionMatchesBanner.js';
 import { ConfirmDialog } from '../components/common/ConfirmDialog.js';
+import { ContactValueListField } from '../components/common/ContactValueListField.js';
 import { StatusBadge } from '../components/common/StatusBadge.js';
 import type { CautiousApplicationMatchDto, CompanyDto, HrContactDto } from '../types/index.js';
 import { attachFormValidationAccessibility } from '../utils/formAccessibility.js';
 import { getHrCompanies } from '../utils/hrCompanies.js';
+import {
+  cleanDraftContactValues,
+  getHrEmails,
+  getHrPhones,
+  toDraftContactValues
+} from '../utils/hrContacts.js';
 
 interface HrDetailsPageProps {
   hrId: string;
@@ -37,8 +44,8 @@ export function HrDetailsPage({
   const [editCompanyId, setEditCompanyId] = useState('');
   const [editFullName, setEditFullName] = useState('');
   const [editRoleTitle, setEditRoleTitle] = useState('');
-  const [editEmail, setEditEmail] = useState('');
-  const [editPhone, setEditPhone] = useState('');
+  const [editEmails, setEditEmails] = useState<string[]>(['']);
+  const [editPhones, setEditPhones] = useState<string[]>(['']);
   const [editLinkedinUrl, setEditLinkedinUrl] = useState('');
   const [editNotes, setEditNotes] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
@@ -52,8 +59,8 @@ export function HrDetailsPage({
     setEditCompanyId(data.companyId ?? '');
     setEditFullName(data.fullName);
     setEditRoleTitle(data.roleTitle ?? '');
-    setEditEmail(data.email ?? '');
-    setEditPhone(data.phone ?? '');
+    setEditEmails(toDraftContactValues(getHrEmails(data)));
+    setEditPhones(toDraftContactValues(getHrPhones(data)));
     setEditLinkedinUrl(data.linkedinUrl ?? '');
     setEditNotes(data.notes ?? '');
   }, []);
@@ -123,12 +130,16 @@ export function HrDetailsPage({
     setSaving(true);
     setEditError(null);
     try {
+      const cleanedEmails = cleanDraftContactValues(editEmails);
+      const cleanedPhones = cleanDraftContactValues(editPhones);
       const updated = await updateHrContact(hr.id, {
         companyId: editCompanyId || null,
         fullName: editFullName.trim(),
         roleTitle: editRoleTitle.trim() || null,
-        email: editEmail.trim() || null,
-        phone: editPhone.trim() || null,
+        email: cleanedEmails[0] ?? null,
+        emails: cleanedEmails,
+        phone: cleanedPhones[0] ?? null,
+        phones: cleanedPhones,
         linkedinUrl: editLinkedinUrl.trim() || null,
         notes: editNotes.trim() || null
       });
@@ -209,6 +220,8 @@ export function HrDetailsPage({
     allHrCompanies.length > 0
       ? allHrCompanies.map((company) => company.name).join(', ')
       : 'Independent / Unassigned';
+  const allHrEmails = getHrEmails(hr);
+  const allHrPhones = getHrPhones(hr);
   const linkedApplications = hr.linkedApplications ?? [];
 
   return (
@@ -339,10 +352,30 @@ export function HrDetailsPage({
                   '—'
                 )}
               </dd>
-              <dt>Email</dt>
-              <dd>{hr.email || '—'}</dd>
-              <dt>Phone</dt>
-              <dd>{hr.phone || '—'}</dd>
+              <dt>Emails</dt>
+              <dd>
+                {allHrEmails.length > 0 ? (
+                  <div className="contact-value-stack">
+                    {allHrEmails.map((email) => (
+                      <span key={email}>{email}</span>
+                    ))}
+                  </div>
+                ) : (
+                  '—'
+                )}
+              </dd>
+              <dt>Phones</dt>
+              <dd>
+                {allHrPhones.length > 0 ? (
+                  <div className="contact-value-stack tabular-cell">
+                    {allHrPhones.map((phone) => (
+                      <span key={phone}>{phone}</span>
+                    ))}
+                  </div>
+                ) : (
+                  '—'
+                )}
+              </dd>
               <dt>LinkedIn</dt>
               <dd>
                 {hr.linkedinUrl ? (
@@ -414,33 +447,6 @@ export function HrDetailsPage({
                   />
                 </div>
                 <div className="field">
-                  <label htmlFor="edit-hr-email">Email</label>
-                  <input
-                    id="edit-hr-email"
-                    name="email"
-                    type="email"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    value={editEmail}
-                    onChange={(e) => setEditEmail(e.target.value)}
-                    data-error="edit-hr-email-error"
-                  />
-                  <span id="edit-hr-email-error" className="error-msg">
-                    Error: Enter a valid email address.
-                  </span>
-                </div>
-                <div className="field">
-                  <label htmlFor="edit-hr-phone">Phone</label>
-                  <input
-                    id="edit-hr-phone"
-                    name="phone"
-                    type="tel"
-                    value={editPhone}
-                    onChange={(e) => setEditPhone(e.target.value)}
-                  />
-                </div>
-                <div className="field">
                   <label htmlFor="edit-hr-linkedin">LinkedIn URL</label>
                   <input
                     id="edit-hr-linkedin"
@@ -457,6 +463,31 @@ export function HrDetailsPage({
                     Error: Enter a valid URL starting with http:// or https://.
                   </span>
                 </div>
+                <ContactValueListField
+                  idPrefix="edit-hr-email"
+                  namePrefix="emails"
+                  legend="Emails"
+                  itemLabel="Email"
+                  addLabel="+ Add email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="recruiter@company.com"
+                  values={editEmails}
+                  onChange={setEditEmails}
+                  errorMessage="Error: Enter a valid email address."
+                />
+                <ContactValueListField
+                  idPrefix="edit-hr-phone"
+                  namePrefix="phones"
+                  legend="Phones"
+                  itemLabel="Phone"
+                  addLabel="+ Add phone"
+                  type="tel"
+                  autoComplete="tel"
+                  placeholder="+91 98765 43210"
+                  values={editPhones}
+                  onChange={setEditPhones}
+                />
               </div>
               <div className="field">
                 <label htmlFor="edit-hr-notes">Notes</label>

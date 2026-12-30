@@ -84,6 +84,11 @@ export function NavItemIcon({ view }: { view: AppRoute['view'] }) {
           <path d="M8.5 7V5.2A1.7 1.7 0 0 1 10.2 3.5h3.6a1.7 1.7 0 0 1 1.7 1.7V7" />
           <path d="M3 12.5h18" />
         </>
+      ) : view === 'drafts' || view === 'draftDetails' ? (
+        <>
+          <path d="M12 20h9" />
+          <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+        </>
       ) : view === 'companies' ? (
         <>
           <path d="M4.5 21V5.5A2 2 0 0 1 6.5 3.5h11a2 2 0 0 1 2 2V21" />

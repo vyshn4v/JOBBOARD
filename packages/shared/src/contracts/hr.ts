@@ -25,7 +25,9 @@ export interface HrContactDto {
   companyName: string | null;
   fullName: string;
   email: string | null;
+  emails?: string[];
   phone: string | null;
+  phones?: string[];
   linkedinUrl: string | null;
   roleTitle: string | null;
   notes: string | null;
@@ -42,21 +44,21 @@ export interface CreateHrContactInput {
   companyId?: string | null;
   fullName: string;
   email?: string | null;
+  emails?: string[];
   phone?: string | null;
+  phones?: string[];
   linkedinUrl?: string | null;
   roleTitle?: string | null;
   notes?: string | null;
-}
-
-export interface UpdateHrArchiveInput {
-  archived: boolean;
 }
 
 export interface UpdateHrContactInput {
   companyId?: string | null;
   fullName?: string;
   email?: string | null;
+  emails?: string[];
   phone?: string | null;
+  phones?: string[];
   linkedinUrl?: string | null;
   roleTitle?: string | null;
   notes?: string | null;

@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { createHrContact } from '../../api/hrsApi.js';
 import type { CompanyDto, HrContactDto } from '../../types/index.js';
+import { cleanDraftContactValues } from '../../utils/hrContacts.js';
+import { ContactValueListField } from '../common/ContactValueListField.js';
 import { ModalDialog } from '../common/ModalDialog.js';
 
 interface HrModalProps {
@@ -23,8 +25,8 @@ export function HrModal({
   const [companyId, setCompanyId] = useState(defaultCompanyId);
   const [fullName, setFullName] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
+  const [emails, setEmails] = useState<string[]>(['']);
+  const [phones, setPhones] = useState<string[]>(['']);
   const [linkedinUrl, setLinkedinUrl] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -55,18 +57,22 @@ export function HrModal({
     setSubmitting(true);
     setErrorMessage(null);
     try {
+      const cleanedEmails = cleanDraftContactValues(emails);
+      const cleanedPhones = cleanDraftContactValues(phones);
       const created = await createHrContact({
         companyId: companyId || null,
         fullName: fullName.trim(),
         roleTitle: roleTitle.trim() || null,
-        email: email.trim() || null,
-        phone: phone.trim() || null,
+        email: cleanedEmails[0] ?? null,
+        emails: cleanedEmails,
+        phone: cleanedPhones[0] ?? null,
+        phones: cleanedPhones,
         linkedinUrl: linkedinUrl.trim() || null
       });
       setFullName('');
       setRoleTitle('');
-      setEmail('');
-      setPhone('');
+      setEmails(['']);
+      setPhones(['']);
       setLinkedinUrl('');
       onCreated(created);
       handleClose();
@@ -135,36 +141,32 @@ export function HrModal({
           />
         </div>
 
-        <div className="field">
-          <label htmlFor="dialog-hr-email">Email</label>
-          <input
-            id="dialog-hr-email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            data-error="dialog-hr-email-error"
-          />
-          <span id="dialog-hr-email-error" className="error-msg">
-            Enter a valid email address.
-          </span>
-        </div>
+        <ContactValueListField
+          idPrefix="dialog-hr-email"
+          namePrefix="emails"
+          legend="Emails"
+          itemLabel="Email"
+          addLabel="+ Add email"
+          type="email"
+          autoComplete="email"
+          placeholder="recruiter@company.com"
+          values={emails}
+          onChange={setEmails}
+          errorMessage="Enter a valid email address."
+        />
 
-        <div className="field">
-          <label htmlFor="dialog-hr-phone">Phone</label>
-          <input
-            id="dialog-hr-phone"
-            name="phone"
-            type="tel"
-            autoComplete="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-          />
-        </div>
+        <ContactValueListField
+          idPrefix="dialog-hr-phone"
+          namePrefix="phones"
+          legend="Phones"
+          itemLabel="Phone"
+          addLabel="+ Add phone"
+          type="tel"
+          autoComplete="tel"
+          placeholder="+91 98765 43210"
+          values={phones}
+          onChange={setPhones}
+        />
 
         <div className="field">
           <label htmlFor="dialog-hr-linkedin">LinkedIn URL</label>

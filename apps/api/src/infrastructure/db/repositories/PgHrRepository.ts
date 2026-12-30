@@ -18,6 +18,13 @@ import {
   type PgQueryable
 } from '../pool.js';
 import { computePagination, toIsoString } from './pgRowMappers.js';
+import {
+  HR_EMAILS_SUBQUERY_SQL,
+  HR_PHONES_SUBQUERY_SQL,
+  mapHrMethodList,
+  replaceHrContactMethods,
+  resolveHrMethodUpdate
+} from './hrContactMethods.js';
 
 interface HrContactRow {
   id: string;
@@ -25,7 +32,9 @@ interface HrContactRow {
   company_name: string | null;
   full_name: string;
   email: string | null;
+  emails: string[];
   phone: string | null;
+  phones: string[];
   linkedin_url: string | null;
   role_title: string | null;
   notes: string | null;
@@ -49,19 +58,22 @@ const HR_SELECT_COLUMNS = `
   c.name AS company_name,
   h.full_name,
   h.email,
+  ${HR_EMAILS_SUBQUERY_SQL} AS emails,
   h.phone,
+  ${HR_PHONES_SUBQUERY_SQL} AS phones,
   h.linkedin_url,
   h.role_title,
   h.notes,
   (
     SELECT COUNT(*)::int
     FROM job_application_hrs jah
+    INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id AND j.is_draft = FALSE
     WHERE jah.hr_contact_id = h.id
   ) AS application_count,
   (
     SELECT COUNT(*)::int
     FROM job_application_hrs jah
-    INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id
+    INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id AND j.is_draft = FALSE
     WHERE jah.hr_contact_id = h.id AND j.cautioned_at IS NOT NULL
   ) AS cautious_application_count,
   COALESCE(
@@ -82,7 +94,7 @@ const HR_SELECT_COLUMNS = `
           COUNT(*)::int AS application_count,
           COUNT(*) FILTER (WHERE j.cautioned_at IS NOT NULL)::int AS cautious_application_count
         FROM job_application_hrs jah
-        INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id
+        INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id AND j.is_draft = FALSE
         INNER JOIN companies jc ON jc.id = j.company_id
         WHERE jah.hr_contact_id = h.id
         GROUP BY jc.id, jc.name
@@ -121,7 +133,7 @@ const HR_DETAIL_SELECT_SQL = `
           ORDER BY (j.cautioned_at IS NOT NULL) DESC, j.applied_at DESC, j.created_at DESC, j.id DESC
         )
         FROM job_application_hrs jah
-        INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id
+        INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id AND j.is_draft = FALSE
         INNER JOIN companies jc ON jc.id = j.company_id
         WHERE jah.hr_contact_id = h.id
       ),
@@ -141,13 +153,18 @@ function mapHrRow(row: HrContactRow): HrContactDto {
       }))
     : [];
 
+  const emails = mapHrMethodList(row.emails, row.email);
+  const phones = mapHrMethodList(row.phones, row.phone);
+
   const dto: HrContactDto = {
     id: row.id,
     companyId: row.company_id,
     companyName: row.company_name,
     fullName: row.full_name,
-    email: row.email,
-    phone: row.phone,
+    email: emails[0] ?? row.email,
+    emails,
+    phone: phones[0] ?? row.phone,
+    phones,
     linkedinUrl: row.linkedin_url,
     roleTitle: row.role_title,
     notes: row.notes,
@@ -238,6 +255,7 @@ function buildHrWhere(
           WHERE jah_c.hr_contact_id = h.id
             AND j_c.user_id = h.user_id
             AND j_c.company_id = $${idx}
+            AND j_c.is_draft = FALSE
         )
       )`
     );
@@ -250,8 +268,15 @@ function buildHrWhere(
       `(
         h.full_name ILIKE $${idx}
         OR COALESCE(h.email, '') ILIKE $${idx}
+        OR COALESCE(h.phone, '') ILIKE $${idx}
         OR COALESCE(h.role_title, '') ILIKE $${idx}
         OR COALESCE(c.name, '') ILIKE $${idx}
+        OR EXISTS (
+          SELECT 1
+          FROM hr_contact_methods hm_q
+          WHERE hm_q.hr_contact_id = h.id
+            AND hm_q.value ILIKE $${idx}
+        )
         OR EXISTS (
           SELECT 1
           FROM job_application_hrs jah_q
@@ -259,6 +284,7 @@ function buildHrWhere(
           INNER JOIN companies c_q ON c_q.id = j_q.company_id
           WHERE jah_q.hr_contact_id = h.id
             AND j_q.user_id = h.user_id
+            AND j_q.is_draft = FALSE
             AND c_q.name ILIKE $${idx}
         )
       )`
@@ -359,40 +385,46 @@ export class PgHrRepository implements HrRepository {
   async create(userId: string, input: CreateHrContactInput): Promise<HrContactDto> {
     const db = requirePool(this.pool);
     try {
-      await verifyCompanyOwnership(db, userId, input.companyId);
-      const inserted = await db.query<{ id: string }>(
-        `INSERT INTO hr_contacts (
-           user_id,
-           company_id,
-           full_name,
-           email,
-           phone,
-           linkedin_url,
-           role_title,
-           notes
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         RETURNING id`,
-        [
-          userId,
-          input.companyId ?? null,
-          input.fullName,
-          input.email ?? null,
-          input.phone ?? null,
-          input.linkedinUrl ?? null,
-          input.roleTitle ?? null,
-          input.notes ?? null
-        ]
-      );
-      const insertedId = inserted.rows[0]?.id;
-      if (!insertedId) {
-        throw new Error('Failed to create HR contact.');
-      }
-      const created = await queryHrById(db, userId, insertedId);
-      if (!created) {
-        throw new Error('Created HR contact could not be loaded.');
-      }
-      return created;
+      return await withTransaction(db, async (client) => {
+        await verifyCompanyOwnership(client, userId, input.companyId);
+        const emails = mapHrMethodList(input.emails, input.email);
+        const phones = mapHrMethodList(input.phones, input.phone);
+        const inserted = await client.query<{ id: string }>(
+          `INSERT INTO hr_contacts (
+             user_id,
+             company_id,
+             full_name,
+             email,
+             phone,
+             linkedin_url,
+             role_title,
+             notes
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           RETURNING id`,
+          [
+            userId,
+            input.companyId ?? null,
+            input.fullName,
+            emails[0] ?? null,
+            phones[0] ?? null,
+            input.linkedinUrl ?? null,
+            input.roleTitle ?? null,
+            input.notes ?? null
+          ]
+        );
+        const insertedId = inserted.rows[0]?.id;
+        if (!insertedId) {
+          throw new Error('Failed to create HR contact.');
+        }
+        await replaceHrContactMethods(client, userId, insertedId, 'email', emails);
+        await replaceHrContactMethods(client, userId, insertedId, 'phone', phones);
+        const created = await queryHrById(client, userId, insertedId);
+        if (!created) {
+          throw new Error('Created HR contact could not be loaded.');
+        }
+        return created;
+      });
     } catch (error) {
       throwMappedPgError(error, 'An HR contact with this email already exists.');
     }
@@ -408,57 +440,85 @@ export class PgHrRepository implements HrRepository {
     }
     const db = requirePool(this.pool);
     try {
-      await verifyCompanyOwnership(db, userId, input.companyId);
+      return await withTransaction(db, async (client) => {
+        const existingRes = await client.query<{ id: string }>(
+          `SELECT id FROM hr_contacts WHERE user_id = $1 AND id = $2 FOR UPDATE`,
+          [userId, hrId]
+        );
+        if (existingRes.rows.length === 0) {
+          return null;
+        }
 
-      const setParts: string[] = [];
-      const params: unknown[] = [userId, hrId];
+        await verifyCompanyOwnership(client, userId, input.companyId);
 
-      if (input.companyId !== undefined) {
-        params.push(input.companyId);
-        setParts.push(`company_id = $${params.length}`);
-      }
-      if (input.fullName !== undefined) {
-        params.push(input.fullName);
-        setParts.push(`full_name = $${params.length}`);
-      }
-      if (input.email !== undefined) {
-        params.push(input.email);
-        setParts.push(`email = $${params.length}`);
-      }
-      if (input.phone !== undefined) {
-        params.push(input.phone);
-        setParts.push(`phone = $${params.length}`);
-      }
-      if (input.linkedinUrl !== undefined) {
-        params.push(input.linkedinUrl);
-        setParts.push(`linkedin_url = $${params.length}`);
-      }
-      if (input.roleTitle !== undefined) {
-        params.push(input.roleTitle);
-        setParts.push(`role_title = $${params.length}`);
-      }
-      if (input.notes !== undefined) {
-        params.push(input.notes);
-        setParts.push(`notes = $${params.length}`);
-      }
+        const emailUpdate = await resolveHrMethodUpdate(
+          client,
+          userId,
+          hrId,
+          'email',
+          input.emails,
+          input.email
+        );
+        const phoneUpdate = await resolveHrMethodUpdate(
+          client,
+          userId,
+          hrId,
+          'phone',
+          input.phones,
+          input.phone
+        );
 
-      if (setParts.length === 0) {
-        return queryHrById(db, userId, hrId);
-      }
+        const setParts: string[] = [];
+        const params: unknown[] = [userId, hrId];
 
-      setParts.push('updated_at = NOW()');
+        if (input.companyId !== undefined) {
+          params.push(input.companyId);
+          setParts.push(`company_id = $${params.length}`);
+        }
+        if (input.fullName !== undefined) {
+          params.push(input.fullName);
+          setParts.push(`full_name = $${params.length}`);
+        }
+        if (emailUpdate.shouldSync) {
+          params.push(emailUpdate.values[0] ?? null);
+          setParts.push(`email = $${params.length}`);
+        }
+        if (phoneUpdate.shouldSync) {
+          params.push(phoneUpdate.values[0] ?? null);
+          setParts.push(`phone = $${params.length}`);
+        }
+        if (input.linkedinUrl !== undefined) {
+          params.push(input.linkedinUrl);
+          setParts.push(`linkedin_url = $${params.length}`);
+        }
+        if (input.roleTitle !== undefined) {
+          params.push(input.roleTitle);
+          setParts.push(`role_title = $${params.length}`);
+        }
+        if (input.notes !== undefined) {
+          params.push(input.notes);
+          setParts.push(`notes = $${params.length}`);
+        }
 
-      const updateRes = await db.query<{ id: string }>(
-        `UPDATE hr_contacts
-         SET ${setParts.join(', ')}
-         WHERE user_id = $1 AND id = $2
-         RETURNING id`,
-        params
-      );
-      if (updateRes.rows.length === 0) {
-        return null;
-      }
-      return queryHrById(db, userId, hrId);
+        if (setParts.length > 0) {
+          setParts.push('updated_at = NOW()');
+          await client.query(
+            `UPDATE hr_contacts
+             SET ${setParts.join(', ')}
+             WHERE user_id = $1 AND id = $2`,
+            params
+          );
+        }
+
+        if (emailUpdate.shouldSync) {
+          await replaceHrContactMethods(client, userId, hrId, 'email', emailUpdate.values);
+        }
+        if (phoneUpdate.shouldSync) {
+          await replaceHrContactMethods(client, userId, hrId, 'phone', phoneUpdate.values);
+        }
+
+        return queryHrById(client, userId, hrId);
+      });
     } catch (error) {
       throwMappedPgError(error, 'An HR contact with this email already exists.');
     }

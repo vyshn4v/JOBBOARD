@@ -62,17 +62,28 @@ export type PgQueryable = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>;
 
 interface PgErrorShape {
   code?: unknown;
+  constraint?: unknown;
 }
 
-export function throwMappedPgError(error: unknown, conflictMessage: string): never {
+export function throwMappedPgError(
+  error: unknown,
+  conflictMessage: string,
+  conflictMessagesByConstraint?: Record<string, string>
+): never {
   if (error instanceof DomainError) {
     throw error;
   }
   const pgCode =
     typeof error === 'object' && error !== null ? (error as PgErrorShape).code : undefined;
+  const constraint =
+    typeof error === 'object' && error !== null ? (error as PgErrorShape).constraint : undefined;
 
   if (pgCode === '23505') {
-    throw new DomainError('CONFLICT', conflictMessage);
+    const specificMessage =
+      typeof constraint === 'string' && conflictMessagesByConstraint
+        ? conflictMessagesByConstraint[constraint]
+        : undefined;
+    throw new DomainError('CONFLICT', specificMessage ?? conflictMessage);
   }
   if (pgCode === '23503') {
     throw new DomainError('VALIDATION', 'Referenced record does not exist.');

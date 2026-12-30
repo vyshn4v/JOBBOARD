@@ -1,4 +1,4 @@
-import type { ApplicationStatus } from '@jobboard/shared';
+import type { ApplicationStatus, JobApplicationSource } from '@jobboard/shared';
 
 export interface JobApplication {
   id: string;
@@ -16,6 +16,10 @@ export interface JobApplication {
   notes: string | null;
   cautionedAt: Date | null;
   cautionReason: string | null;
+  isDraft: boolean;
+  source: JobApplicationSource;
+  externalRef: string | null;
+  promotedAt: Date | null;
   archivedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;

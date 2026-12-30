@@ -8,6 +8,7 @@ import {
 } from 'react';
 import type { HrContactDto } from '../../types/index.js';
 import { getHrCompanies, isHrLinkedToCompany } from '../../utils/hrCompanies.js';
+import { getHrEmails, getHrPhones } from '../../utils/hrContacts.js';
 import { CautionBadge } from './CautionBadge.js';
 
 interface HrMultiSelectProps {
@@ -48,7 +49,8 @@ export function HrMultiSelect({
         return [
           hr.fullName,
           hr.roleTitle ?? '',
-          hr.email ?? '',
+          ...getHrEmails(hr),
+          ...getHrPhones(hr),
           ...getHrCompanies(hr).map((company) => company.name)
         ]
           .join(' ')
@@ -160,7 +162,7 @@ export function HrMultiSelect({
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
-              placeholder="Search HR name, company, role, or email"
+              placeholder="Search HR name, company, role, email, or phone"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
             />
@@ -225,7 +227,7 @@ export function HrMultiSelect({
                       </span>
                       <span className="role-sub">
                         {companyNames ? `${companyNames} • ` : ''}
-                        {hr.roleTitle || hr.email || 'HR Contact'}
+                        {hr.roleTitle || getHrEmails(hr)[0] || getHrPhones(hr)[0] || 'HR Contact'}
                       </span>
                     </div>
                   </label>

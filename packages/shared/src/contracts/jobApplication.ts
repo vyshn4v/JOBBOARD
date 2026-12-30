@@ -4,6 +4,10 @@ import type { CreateCompanyInput } from './company.js';
 import type { CreateHrContactInput, HrContactDto } from './hr.js';
 import type { CreateResumeInput, ResumeDto } from './resume.js';
 
+export const JOB_APPLICATION_SOURCES = ['web', 'muse'] as const;
+
+export type JobApplicationSource = (typeof JOB_APPLICATION_SOURCES)[number];
+
 export interface StatusHistoryEntryDto {
   id: string;
   fromStatus: ApplicationStatus | null;
@@ -38,6 +42,10 @@ export interface JobApplicationListItemDto {
   resumeDriveUrl: string | null;
   cautionedAt: string | null;
   cautionReason: string | null;
+  isDraft?: boolean;
+  source?: JobApplicationSource;
+  externalRef?: string | null;
+  promotedAt?: string | null;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -69,6 +77,10 @@ export interface JobApplicationDetailDto {
   noteEntries?: JobApplicationNoteDto[];
   cautionedAt: string | null;
   cautionReason: string | null;
+  isDraft?: boolean;
+  source?: JobApplicationSource;
+  externalRef?: string | null;
+  promotedAt?: string | null;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -98,6 +110,8 @@ export interface CreateJobApplicationInput {
   workMode?: string | null;
   location?: string | null;
   notes?: string | null;
+  isDraft?: boolean;
+  externalRef?: string | null;
   companyId?: string;
   newCompany?: CreateCompanyInput;
   websiteId?: string | null;
@@ -106,6 +120,32 @@ export interface CreateJobApplicationInput {
   newHrContacts?: Omit<CreateHrContactInput, 'companyId'>[];
   resumeId?: string | null;
   newResume?: CreateResumeInput;
+}
+
+export interface UpdateDraftJobApplicationInput {
+  jobTitle?: string;
+  jobUrl?: string | null;
+  status?: ApplicationStatus;
+  appliedAt?: string;
+  salaryRange?: string | null;
+  workMode?: string | null;
+  location?: string | null;
+  notes?: string | null;
+  externalRef?: string | null;
+  companyId?: string;
+  newCompany?: CreateCompanyInput;
+  websiteId?: string | null;
+  newWebsiteUrl?: string | null;
+  hrContactIds?: string[];
+  newHrContacts?: Omit<CreateHrContactInput, 'companyId'>[];
+  resumeId?: string | null;
+  newResume?: CreateResumeInput;
+}
+
+export interface PromoteDraftJobApplicationInput {
+  status?: ApplicationStatus;
+  appliedAt?: string;
+  resumeId?: string;
 }
 
 export interface UpdateJobStatusInput {

@@ -5,6 +5,7 @@ export interface AuthenticatedUserContext {
   sessionId: string;
   userId: string;
   email: string;
+  authMethod?: 'session' | 'muse_api_key';
 }
 
 export interface HttpContext {

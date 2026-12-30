@@ -450,6 +450,8 @@ test('Use cases cache targeted reads under JOBBOARD keys and remove stale entrie
     updateStatus: async () => jobDetail,
     addNote: async () => jobDetail,
     update: async () => jobDetail,
+    updateDraft: async () => jobDetail,
+    promoteDraft: async () => jobDetail,
     setCaution: async () => jobDetail,
     setArchived: async () => jobDetail
   };

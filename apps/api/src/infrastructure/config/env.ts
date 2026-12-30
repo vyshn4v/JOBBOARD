@@ -15,6 +15,7 @@ export interface AppEnv {
   googleDriveFolderId: string;
   countryStateCityApiKey?: string | undefined;
   sessionSecret: string;
+  museApiKey?: string | undefined;
   openrouterApiKey?: string | undefined;
   openrouterBaseUrl?: string | undefined;
   openrouterModel?: string | undefined;
@@ -99,6 +100,7 @@ export function loadEnv(): AppEnv {
     googleDriveFolderId: process.env.GOOGLE_DRIVE_FOLDER_ID?.trim() || '',
     countryStateCityApiKey: process.env.COUNTRY_STATE_CITY_API_KEY?.trim() || '',
     sessionSecret: process.env.SESSION_SECRET?.trim() || '',
+    museApiKey: process.env.MUSE_API_KEY?.trim() || '',
     openrouterApiKey: process.env.OPENROUTER_API_KEY?.trim() || '',
     openrouterBaseUrl:
       process.env.OPENROUTER_BASE_URL?.trim() || 'https://openrouter.ai/api/v1',

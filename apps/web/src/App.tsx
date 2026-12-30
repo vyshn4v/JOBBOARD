@@ -15,6 +15,8 @@ import { ApplicationsPage } from './pages/ApplicationsPage.js';
 import { ArchivePage } from './pages/ArchivePage.js';
 import { CompaniesPage } from './pages/CompaniesPage.js';
 import { CompanyDetailsPage } from './pages/CompanyDetailsPage.js';
+import { DraftDetailsPage } from './pages/DraftDetailsPage.js';
+import { DraftsPage } from './pages/DraftsPage.js';
 import { HrContactsPage } from './pages/HrContactsPage.js';
 import { HrDetailsPage } from './pages/HrDetailsPage.js';
 import { HackerNewsPage } from './pages/HackerNewsPage.js';
@@ -38,6 +40,16 @@ function parseRouteFromLocation(locationPath: string): AppRoute {
 
   if (pathname === '/login') {
     return { view: 'login' };
+  }
+  if (pathname === '/drafts') {
+    return { view: 'drafts' };
+  }
+  const draftMatch = pathname.match(/^\/drafts\/([^/]+)$/);
+  if (draftMatch?.[1]) {
+    return {
+      view: 'draftDetails',
+      jobId: decodeURIComponent(draftMatch[1])
+    };
   }
   if (pathname === '/archive') {
     return { view: 'archive' };
@@ -173,6 +185,8 @@ export function App() {
     const viewTitles: Record<AppRoute['view'], string> = {
       login: 'Sign in',
       applications: 'Applications',
+      drafts: 'Drafts',
+      draftDetails: 'Draft details',
       archive: 'Archive',
       log: 'Log application',
       details: 'Application details',
@@ -249,7 +263,12 @@ export function App() {
   }
 
   const route = parseRouteFromLocation(locationUrl);
-  const effectiveView = route.view === 'login' ? 'applications' : route.view;
+  const effectiveView =
+    route.view === 'login'
+      ? 'applications'
+      : route.view === 'draftDetails'
+        ? 'drafts'
+        : route.view;
 
   return (
     <>
@@ -326,6 +345,21 @@ export function App() {
           <UsefulLinksPage onNotify={notify} />
         ) : route.view === 'hackerNews' ? (
           <HackerNewsPage onNotify={notify} />
+        ) : route.view === 'drafts' ? (
+          <DraftsPage
+            companies={companies}
+            onNavigate={navigate}
+          />
+        ) : route.view === 'draftDetails' ? (
+          <DraftDetailsPage
+            jobId={route.jobId}
+            companies={companies}
+            hrs={hrs}
+            resumes={resumes}
+            onNavigate={navigate}
+            onRefreshAll={refreshSharedData}
+            onNotify={notify}
+          />
         ) : route.view === 'archive' ? (
           <ArchivePage
             companies={companies}

@@ -254,4 +254,32 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   assert.match(jobCautionSql, /job_applications_caution_consistency_chk/);
   assert.match(jobCautionSql, /job_applications_user_company_cautioned_idx/);
   assert.equal(forbiddenCommentPattern.test(jobCautionSql), false);
+
+  const hrMethodsMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/018_hr_contact_methods.sql'
+  );
+  const hrMethodsSql = fs.readFileSync(hrMethodsMigrationPath, 'utf8');
+  assert.match(hrMethodsSql, /CREATE TABLE IF NOT EXISTS hr_contact_methods/);
+  assert.match(hrMethodsSql, /hr_contact_methods_user_email_lower_uidx/);
+  assert.match(hrMethodsSql, /hr_contact_methods_hr_phone_lower_uidx/);
+  assert.match(hrMethodsSql, /hr_contact_methods_value_trgm_idx/);
+  assert.match(hrMethodsSql, /INSERT INTO hr_contact_methods/);
+  assert.equal(forbiddenCommentPattern.test(hrMethodsSql), false);
+
+  const draftsMigrationPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/019_job_application_drafts.sql'
+  );
+  const draftsSql = fs.readFileSync(draftsMigrationPath, 'utf8');
+  assert.match(draftsSql, /ADD COLUMN IF NOT EXISTS is_draft BOOLEAN NOT NULL DEFAULT FALSE/);
+  assert.match(draftsSql, /ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'web'/);
+  assert.match(draftsSql, /ADD COLUMN IF NOT EXISTS external_ref TEXT/);
+  assert.match(draftsSql, /ADD COLUMN IF NOT EXISTS promoted_at TIMESTAMPTZ/);
+  assert.match(draftsSql, /job_applications_source_chk/);
+  assert.match(draftsSql, /job_applications_user_external_ref_uidx/);
+  assert.match(draftsSql, /job_applications_user_draft_active_idx/);
+  assert.match(draftsSql, /job_applications_user_live_active_idx/);
+  assert.match(draftsSql, /job_applications_user_job_url_lower_idx/);
+  assert.equal(forbiddenCommentPattern.test(draftsSql), false);
 });
