@@ -81,7 +81,6 @@ const COMPANY_SELECT_SQL = `
             WHERE jah.hr_contact_id = h.id
               AND j.user_id = c.user_id
               AND j.company_id = c.id
-              AND j.is_draft = FALSE
           )
         )
     ) AS hr_count,
@@ -93,7 +92,7 @@ const COMPANY_SELECT_SQL = `
       COUNT(*)::int AS application_count,
       COUNT(*) FILTER (WHERE j.cautioned_at IS NOT NULL)::int AS cautious_application_count
     FROM job_applications j
-    WHERE j.company_id = c.id AND j.user_id = c.user_id AND j.is_draft = FALSE
+    WHERE j.company_id = c.id AND j.user_id = c.user_id
   ) app_counts ON TRUE
 `;
 

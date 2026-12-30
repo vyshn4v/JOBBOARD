@@ -34,6 +34,8 @@ import java.net.URLEncoder
 
 private object Routes {
     const val APPLICATIONS = "applications"
+    const val DRAFTS = "drafts"
+    const val DRAFT_DETAIL = "drafts/{draftId}"
     const val LOG = "log"
     const val JOB_DETAIL = "jobs/{jobId}"
     const val COMPANIES = "companies"
@@ -49,6 +51,7 @@ private object Routes {
     const val ACCOUNT = "account"
 
     fun jobDetail(id: String) = "jobs/${URLEncoder.encode(id, "UTF-8")}"
+    fun draftDetail(id: String) = "drafts/${URLEncoder.encode(id, "UTF-8")}"
     fun companyDetail(id: String) = "companies/${URLEncoder.encode(id, "UTF-8")}"
     fun hrDetail(id: String) = "hrs/${URLEncoder.encode(id, "UTF-8")}"
 }
@@ -197,6 +200,40 @@ fun JobboardNavShell(
                         onNotify = onNotify
                     )
                 }
+                composable(Routes.DRAFTS) {
+                    DraftsScreen(
+                        container = container,
+                        companies = uiState.companies,
+                        sharedDataVersion = uiState.sharedDataVersion,
+                        onBack = { navController.popBackStack() },
+                        onOpenDetail = { id -> navController.navigate(Routes.draftDetail(id)) },
+                        onOpenLog = { navController.navigate(Routes.LOG) },
+                        onNotify = onNotify
+                    )
+                }
+                composable(
+                    route = Routes.DRAFT_DETAIL,
+                    arguments = listOf(navArgument("draftId") { type = NavType.StringType })
+                ) { entry ->
+                    val draftId = URLDecoder.decode(entry.arguments?.getString("draftId").orEmpty(), "UTF-8")
+                    DraftDetailScreen(
+                        container = container,
+                        draftId = draftId,
+                        companies = uiState.companies,
+                        allHrs = uiState.hrs,
+                        allResumes = uiState.resumes,
+                        onBack = { navController.popBackStack() },
+                        onOpenCompany = { id -> navController.navigate(Routes.companyDetail(id)) },
+                        onOpenHr = { id -> navController.navigate(Routes.hrDetail(id)) },
+                        onOpenLiveJob = { id ->
+                            navController.navigate(Routes.jobDetail(id)) {
+                                popUpTo(Routes.DRAFT_DETAIL) { inclusive = true }
+                            }
+                        },
+                        onRefreshShared = onRefreshShared,
+                        onNotify = onNotify
+                    )
+                }
                 composable(Routes.LOG) {
                     LogApplicationScreen(
                         container = container,
@@ -225,6 +262,7 @@ fun JobboardNavShell(
                         onBack = { navController.popBackStack() },
                         onOpenCompany = { id -> navController.navigate(Routes.companyDetail(id)) },
                         onOpenHr = { id -> navController.navigate(Routes.hrDetail(id)) },
+                        onOpenDraft = { id -> navController.navigate(Routes.draftDetail(id)) },
                         onRefreshShared = onRefreshShared,
                         onNotify = onNotify
                     )
@@ -290,6 +328,7 @@ fun JobboardNavShell(
                         user = uiState.user,
                         driveFolder = uiState.driveFolder,
                         resumeCount = uiState.resumes.size,
+                        onOpenDrafts = { navController.navigate(Routes.DRAFTS) },
                         onOpenResumes = { navController.navigate(Routes.RESUMES) },
                         onOpenUsefulLinks = { navController.navigate(Routes.USEFUL_LINKS) },
                         onOpenLeetCode = { navController.navigate(Routes.PREP) },

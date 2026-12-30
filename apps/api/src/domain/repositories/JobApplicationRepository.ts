@@ -71,4 +71,5 @@ export interface JobApplicationRepository {
     reason: string | null
   ): Promise<JobApplicationDetailDto | null>;
   setArchived(userId: string, jobId: string, archived: boolean): Promise<JobApplicationDetailDto | null>;
+  deleteDraftById(userId: string, jobId: string): Promise<boolean>;
 }

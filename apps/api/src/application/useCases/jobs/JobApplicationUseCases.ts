@@ -708,3 +708,18 @@ export class SetJobArchiveUseCase {
     return updated;
   }
 }
+
+export class DeleteDraftJobApplicationUseCase {
+  constructor(
+    private readonly jobs: JobApplicationRepository,
+    private readonly cache?: CachePort
+  ) {}
+
+  async execute(userId: string, jobId: string): Promise<void> {
+    const deleted = await this.jobs.deleteDraftById(userId, jobId);
+    if (!deleted) {
+      throw new DomainError('NOT_FOUND', 'Draft application not found.');
+    }
+    await invalidateCacheScopes(this.cache, jobMutationScopes(userId));
+  }
+}

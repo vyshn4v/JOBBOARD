@@ -259,6 +259,14 @@ const MUSE_LOOKUP_SQL = `
                 AND j_mc.user_id = $1
                 AND j_mc.company_id IN (SELECT mc.id FROM matched_companies mc)
             )
+            OR EXISTS (
+              SELECT 1
+              FROM job_application_draft_hrs jah_md
+              INNER JOIN job_application_drafts d_md ON d_md.id = jah_md.draft_id
+              WHERE jah_md.hr_contact_id = h.id
+                AND d_md.user_id = $1
+                AND d_md.company_id IN (SELECT mc.id FROM matched_companies mc)
+            )
           )
         )
       )
@@ -308,19 +316,18 @@ const MUSE_LOOKUP_SQL = `
                     WHERE jah2.hr_contact_id = h2.id
                       AND j2.user_id = $1
                       AND j2.company_id = c.id
-                      AND j2.is_draft = FALSE
                   )
                 )
             ),
             'applicationCount', (
               SELECT COUNT(*)::int
               FROM job_applications j3
-              WHERE j3.company_id = c.id AND j3.user_id = $1 AND j3.is_draft = FALSE
+              WHERE j3.company_id = c.id AND j3.user_id = $1
             ),
             'cautiousApplicationCount', (
               SELECT COUNT(*)::int
               FROM job_applications j4
-              WHERE j4.company_id = c.id AND j4.user_id = $1 AND j4.is_draft = FALSE AND j4.cautioned_at IS NOT NULL
+              WHERE j4.company_id = c.id AND j4.user_id = $1 AND j4.cautioned_at IS NOT NULL
             )
           )
           ORDER BY c.exact_match DESC, c.updated_at DESC, c.name ASC
@@ -361,13 +368,13 @@ const MUSE_LOOKUP_SQL = `
             'applicationCount', (
               SELECT COUNT(*)::int
               FROM job_application_hrs jah
-              INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = $1 AND j.is_draft = FALSE
+              INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = $1
               WHERE jah.hr_contact_id = h.id
             ),
             'cautiousApplicationCount', (
               SELECT COUNT(*)::int
               FROM job_application_hrs jah
-              INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = $1 AND j.is_draft = FALSE
+              INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = $1
               WHERE jah.hr_contact_id = h.id AND j.cautioned_at IS NOT NULL
             ),
             'linkedCompanies', COALESCE(
@@ -388,7 +395,7 @@ const MUSE_LOOKUP_SQL = `
                     COUNT(*)::int AS application_count,
                     COUNT(*) FILTER (WHERE j.cautioned_at IS NOT NULL)::int AS cautious_application_count
                   FROM job_application_hrs jah
-                  INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = $1 AND j.is_draft = FALSE
+                  INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = $1
                   INNER JOIN companies jc ON jc.id = j.company_id
                   WHERE jah.hr_contact_id = h.id
                   GROUP BY jc.id, jc.name
@@ -469,7 +476,6 @@ const MUSE_LOOKUP_SQL = `
           FROM job_applications j
           INNER JOIN companies c ON c.id = j.company_id
           WHERE j.user_id = $1
-            AND j.is_draft = FALSE
             AND (
               ($2::text IS NOT NULL AND (j.job_title ILIKE '%' || $2::text || '%' OR c.name ILIKE '%' || $2::text || '%' OR j.job_url ILIKE '%' || $2::text || '%' OR j.external_ref ILIKE '%' || $2::text || '%'))
               OR ($10::text IS NOT NULL AND LOWER(j.external_ref) = LOWER($10::text))
@@ -526,10 +532,9 @@ const MUSE_LOOKUP_SQL = `
               ],
               NULL
             ) AS matched_by
-          FROM job_applications j
+          FROM job_application_drafts j
           INNER JOIN companies c ON c.id = j.company_id
           WHERE j.user_id = $1
-            AND j.is_draft = TRUE
             AND j.archived_at IS NULL
             AND (
               ($2::text IS NULL AND $3::text IS NULL AND $8::text IS NULL AND $9::text IS NULL AND $10::text IS NULL)
@@ -607,7 +612,6 @@ const MUSE_LOOKUP_SQL = `
           FROM job_applications j
           INNER JOIN companies c ON c.id = j.company_id
           WHERE j.user_id = $1
-            AND j.is_draft = FALSE
             AND j.cautioned_at IS NOT NULL
             AND (
               (($3::text IS NOT NULL OR $4::text IS NOT NULL) AND j.company_id IN (SELECT mc.id FROM matched_companies mc))

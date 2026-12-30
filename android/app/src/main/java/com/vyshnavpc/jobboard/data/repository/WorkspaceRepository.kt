@@ -22,9 +22,11 @@ class WorkspaceRepository(private val apiClient: ApiClient) {
         companyId: String = "ALL",
         query: String = "",
         sort: String = "recent",
-        archived: Boolean = false
+        archived: Boolean = false,
+        draft: Boolean = false
     ): List<JobApplicationListItem> {
         val params = buildList {
+            if (draft) add("draft=true")
             if (archived) add("archived=true")
             if (status != "ALL" && status.isNotBlank()) add("status=${encode(status)}")
             if (companyId != "ALL" && companyId.isNotBlank()) add("companyId=${encode(companyId)}")
@@ -78,6 +80,31 @@ class WorkspaceRepository(private val apiClient: ApiClient) {
             ArchiveInputDto.serializer(),
             JobApplicationDetailDto.serializer()
         ).toDomain()
+
+    suspend fun updateDraft(
+        jobId: String,
+        input: UpdateDraftJobApplicationInputDto
+    ): JobApplicationDetail =
+        apiClient.patch(
+            "/api/jobs/${encode(jobId)}/draft",
+            input,
+            UpdateDraftJobApplicationInputDto.serializer(),
+            JobApplicationDetailDto.serializer()
+        ).toDomain()
+
+    suspend fun promoteDraft(
+        jobId: String,
+        input: PromoteDraftJobApplicationInputDto = PromoteDraftJobApplicationInputDto()
+    ): JobApplicationDetail =
+        apiClient.post(
+            "/api/jobs/${encode(jobId)}/promote",
+            input,
+            PromoteDraftJobApplicationInputDto.serializer(),
+            JobApplicationDetailDto.serializer()
+        ).toDomain()
+
+    suspend fun deleteDraft(draftId: String): Boolean =
+        apiClient.delete("/api/jobs/${encode(draftId)}/draft", OkDto.serializer()).ok
 
     suspend fun fetchCompanies(query: String = "", archived: Boolean = false): List<Company> {
         val params = buildList {

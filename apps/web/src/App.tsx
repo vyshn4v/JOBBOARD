@@ -16,7 +16,6 @@ import { ArchivePage } from './pages/ArchivePage.js';
 import { CompaniesPage } from './pages/CompaniesPage.js';
 import { CompanyDetailsPage } from './pages/CompanyDetailsPage.js';
 import { DraftDetailsPage } from './pages/DraftDetailsPage.js';
-import { DraftViewPage } from './pages/DraftViewPage.js';
 import { DraftsPage } from './pages/DraftsPage.js';
 import { HrContactsPage } from './pages/HrContactsPage.js';
 import { HrDetailsPage } from './pages/HrDetailsPage.js';
@@ -359,16 +358,10 @@ export function App() {
             companies={companies}
             onNavigate={navigate}
           />
-        ) : route.view === 'draftDetails' ? (
-          <DraftViewPage
-            jobId={route.jobId}
-            onNavigate={navigate}
-            onRefreshAll={refreshSharedData}
-            onNotify={notify}
-          />
-        ) : route.view === 'draftEdit' ? (
+        ) : route.view === 'draftDetails' || route.view === 'draftEdit' ? (
           <DraftDetailsPage
             jobId={route.jobId}
+            initialTab={route.view === 'draftEdit' ? 'edit' : 'view'}
             companies={companies}
             hrs={hrs}
             resumes={resumes}

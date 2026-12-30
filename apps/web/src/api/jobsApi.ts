@@ -214,3 +214,9 @@ export function setJobApplicationArchived(
     }
   );
 }
+
+export function deleteDraftJobApplication(jobId: string): Promise<{ ok: boolean }> {
+  return apiRequest<{ ok: boolean }>(`/api/jobs/${encodeURIComponent(jobId)}/draft`, {
+    method: 'DELETE'
+  });
+}

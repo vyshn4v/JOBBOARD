@@ -482,6 +482,15 @@ function createMuseTestHarness(museApiKey = 'muse-secret-test-key-64-bytes-long-
       if (!job) return null;
       job.archivedAt = archived ? new Date().toISOString() : null;
       return job;
+    },
+    deleteDraftById: async (_uid, id) => {
+      const existing = jobsMap.get(id);
+      if (!existing?.isDraft) return false;
+      jobsMap.delete(id);
+      if (existing.externalRef) {
+        externalRefs.delete(existing.externalRef.toLowerCase());
+      }
+      return true;
     }
   };
 
@@ -893,7 +902,7 @@ test('Muse draft lifecycle enforces isolation, update rules, and resume-gated pr
   }
 });
 
-test('Repositories isolate is_draft rows from live lists, counts, and caution lookups', async () => {
+test('Repositories separate drafts into job_application_drafts and omit is_draft filters', async () => {
   const capturedSql: string[] = [];
   const fakeClient = {
     query: async (sql: string) => {
@@ -913,34 +922,119 @@ test('Repositories isolate is_draft rows from live lists, counts, and caution lo
   const companyId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
   await new PgJobApplicationRepository(fakePool).listByUser(userId);
-  assert.match(capturedSql[0] ?? '', /j\.is_draft = FALSE/);
+  assert.match(capturedSql[0] ?? '', /FROM job_applications j/);
+  assert.doesNotMatch(capturedSql[0] ?? '', /j\.is_draft|is_draft\s*=/);
 
   capturedSql.length = 0;
   await new PgJobApplicationRepository(fakePool).listByUser(userId, { draft: true });
-  assert.match(capturedSql[0] ?? '', /j\.is_draft = TRUE/);
+  assert.match(capturedSql[0] ?? '', /FROM job_application_drafts j/);
+  assert.match(capturedSql[0] ?? '', /job_application_draft_hrs/);
   assert.match(capturedSql[0] ?? '', /ORDER BY j\.updated_at DESC/);
 
   capturedSql.length = 0;
   await new PgJobApplicationRepository(fakePool).findCautiousMatches(userId, { companyId });
-  assert.match(capturedSql[0] ?? '', /j\.is_draft = FALSE/);
+  assert.match(capturedSql[0] ?? '', /FROM job_applications j/);
+  assert.doesNotMatch(capturedSql[0] ?? '', /j\.is_draft|is_draft\s*=/);
 
   capturedSql.length = 0;
   await new PgCompanyRepository(fakePool).listByUser(userId);
-  assert.equal((capturedSql[0] ?? '').match(/j\.is_draft = FALSE/g)?.length, 2);
+  assert.doesNotMatch(capturedSql[0] ?? '', /j\.is_draft|is_draft\s*=/);
 
   capturedSql.length = 0;
   await new PgHrRepository(fakePool).listByUser(userId, { companyId, query: 'stripe' });
-  assert.equal((capturedSql[0] ?? '').match(/is_draft = FALSE/g)?.length, 4);
+  assert.doesNotMatch(capturedSql[0] ?? '', /j\.is_draft|is_draft\s*=/);
 
   capturedSql.length = 0;
   await new PgResumeRepository(fakePool).listByUser(userId);
-  assert.match(capturedSql[0] ?? '', /j\.is_draft = FALSE/);
+  assert.doesNotMatch(capturedSql[0] ?? '', /j\.is_draft|is_draft\s*=/);
 
   capturedSql.length = 0;
   await new PgMuseLookupRepository(fakePool).lookup(userId, { companyName: 'Stripe', limit: 10 });
   assert.equal(capturedSql.length, 1);
-  assert.match(capturedSql[0] ?? '', /j\.is_draft = TRUE/);
-  assert.match(capturedSql[0] ?? '', /j\.is_draft = FALSE/);
+  assert.match(capturedSql[0] ?? '', /FROM job_application_drafts j/);
+  assert.match(capturedSql[0] ?? '', /FROM job_applications j/);
+  assert.doesNotMatch(capturedSql[0] ?? '', /j\.is_draft|is_draft\s*=/);
+});
+
+test('DELETE /api/jobs/:id/draft requires session auth and deletes only drafts', async () => {
+  const harness = createMuseTestHarness();
+  await new Promise<void>((resolve) => harness.server.listen(0, resolve));
+  const address = harness.server.address();
+  const baseUrl = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+
+  try {
+    const createDraftRes = await fetch(`${baseUrl}/api/muse/drafts`, {
+      method: 'POST',
+      headers: {
+        'X-API-Key': harness.museApiKey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        externalRef: 'muse:stripe:delete-me',
+        jobTitle: 'Delete Target Draft',
+        companyId: harness.companiesList[0]!.id
+      })
+    });
+    assert.equal(createDraftRes.status, 201);
+    const draft = (await createDraftRes.json()) as JobApplicationDetailDto;
+
+    const museDeleteBlocked = await fetch(`${baseUrl}/api/jobs/${draft.id}/draft`, {
+      method: 'DELETE',
+      headers: { 'X-API-Key': harness.museApiKey }
+    });
+    assert.equal(museDeleteBlocked.status, 401);
+
+    const unauthDelete = await fetch(`${baseUrl}/api/jobs/${draft.id}/draft`, {
+      method: 'DELETE'
+    });
+    assert.equal(unauthDelete.status, 401);
+
+    const deleteDraftRes = await fetch(`${baseUrl}/api/jobs/${draft.id}/draft`, {
+      method: 'DELETE',
+      headers: { Cookie: harness.sessionCookie }
+    });
+    assert.equal(deleteDraftRes.status, 200);
+    assert.deepEqual(await deleteDraftRes.json(), { ok: true });
+
+    const missingDelete = await fetch(`${baseUrl}/api/jobs/${draft.id}/draft`, {
+      method: 'DELETE',
+      headers: { Cookie: harness.sessionCookie }
+    });
+    assert.equal(missingDelete.status, 404);
+
+    const createLiveRes = await fetch(`${baseUrl}/api/jobs`, {
+      method: 'POST',
+      headers: {
+        Cookie: harness.sessionCookie,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        jobTitle: 'Live Keep Target',
+        companyId: harness.companiesList[0]!.id
+      })
+    });
+    assert.equal(createLiveRes.status, 201);
+    const liveJob = (await createLiveRes.json()) as JobApplicationDetailDto;
+
+    const deleteLiveDraftRoute = await fetch(`${baseUrl}/api/jobs/${liveJob.id}/draft`, {
+      method: 'DELETE',
+      headers: { Cookie: harness.sessionCookie }
+    });
+    assert.equal(deleteLiveDraftRoute.status, 404);
+
+    const deleteLiveJobRoute = await fetch(`${baseUrl}/api/jobs/${liveJob.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: harness.sessionCookie }
+    });
+    assert.equal(deleteLiveJobRoute.status, 404);
+
+    const getKeptLive = await fetch(`${baseUrl}/api/jobs/${liveJob.id}`, {
+      headers: { Cookie: harness.sessionCookie }
+    });
+    assert.equal(getKeptLive.status, 200);
+  } finally {
+    harness.server.close();
+  }
 });
 
 test('Use cases validate UpdateDraft inputs and invalidate cache scopes', async () => {
@@ -959,7 +1053,8 @@ test('Use cases validate UpdateDraft inputs and invalidate cache scopes', async 
     updateDraft: async () => null,
     promoteDraft: async () => null,
     setCaution: async () => null,
-    setArchived: async () => null
+    setArchived: async () => null,
+    deleteDraftById: async () => false
   };
   const resumeUseCase = new CreateResumeUseCase(
     {

@@ -403,7 +403,8 @@ test('Job application use cases enforce status, date, company XOR, and resume ru
         updatedAt: new Date().toISOString()
       } satisfies JobApplicationDetailDto;
     },
-    setArchived: async () => null
+    setArchived: async () => null,
+    deleteDraftById: async () => false
   };
 
   const resumesRepo: ResumeRepository = {

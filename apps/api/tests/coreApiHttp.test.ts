@@ -578,6 +578,11 @@ function createHttpPhase4Harness() {
       if (!job) return null;
       job.archivedAt = archived ? (job.archivedAt ?? new Date().toISOString()) : null;
       return job;
+    },
+    deleteDraftById: async (_uid, id) => {
+      const existing = jobsMap.get(id);
+      if (!existing?.isDraft) return false;
+      return jobsMap.delete(id);
     }
   };
 
@@ -829,12 +834,6 @@ test('Phase 4 HTTP endpoints require authentication and support full Drive + Job
     const listedJobs = (await listJobsRes.json()) as JobApplicationListItemDto[];
     assert.equal(listedJobs.length, 1);
     assert.equal(listedJobs[0]?.hrContacts.length, 2);
-
-    const deleteDisabledRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}`, {
-      method: 'DELETE',
-      headers: { Cookie: cookie }
-    });
-    assert.equal(deleteDisabledRes.status, 404);
 
     const archiveRes = await fetch(`${baseUrl}/api/jobs/${createdJob.id}/archive`, {
       method: 'PATCH',

@@ -11,6 +11,7 @@ import type {
 import type {
   AddJobApplicationNoteUseCase,
   CreateJobApplicationUseCase,
+  DeleteDraftJobApplicationUseCase,
   FindCautiousMatchesUseCase,
   GetJobApplicationDetailUseCase,
   ListJobApplicationsUseCase,
@@ -38,6 +39,7 @@ export interface JobControllerDependencies {
   addJobNote: AddJobApplicationNoteUseCase;
   setJobCaution: SetJobCautionUseCase;
   setJobArchive: SetJobArchiveUseCase;
+  deleteDraft: DeleteDraftJobApplicationUseCase;
 }
 
 export interface JobController {
@@ -52,6 +54,7 @@ export interface JobController {
   addNote: RouteHandler;
   setCaution: RouteHandler;
   setArchived: RouteHandler;
+  removeDraft: RouteHandler;
 }
 
 async function readOptionalJsonBody<T extends object>(req: Parameters<typeof readJsonBody>[0]): Promise<T> {
@@ -168,6 +171,13 @@ export function createJobController(deps: JobControllerDependencies): JobControl
       const body = await readJsonBody<UpdateJobArchiveInput>(ctx.req);
       const updated = await deps.setJobArchive.execute(auth.userId, jobId, body.archived);
       sendJson(ctx.res, 200, updated);
+    },
+
+    async removeDraft(ctx) {
+      const auth = requireAuthContext(ctx);
+      const jobId = requireRouteParam(ctx, 'id');
+      await deps.deleteDraft.execute(auth.userId, jobId);
+      sendJson(ctx.res, 200, { ok: true });
     }
   };
 }

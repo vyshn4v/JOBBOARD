@@ -26,6 +26,7 @@ import {
 import {
   AddJobApplicationNoteUseCase,
   CreateJobApplicationUseCase,
+  DeleteDraftJobApplicationUseCase,
   FindCautiousMatchesUseCase,
   GetJobApplicationDetailUseCase,
   ListJobApplicationsUseCase,
@@ -354,7 +355,8 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     updateJobStatus: new UpdateJobStatusUseCase(jobs, cache),
     addJobNote: new AddJobApplicationNoteUseCase(jobs, cache),
     setJobCaution: new SetJobCautionUseCase(jobs, cache),
-    setJobArchive: new SetJobArchiveUseCase(jobs, cache)
+    setJobArchive: new SetJobArchiveUseCase(jobs, cache),
+    deleteDraft: new DeleteDraftJobApplicationUseCase(jobs, cache)
   });
 
   const listCountriesUseCase = new ListCountriesUseCase(locationCatalog, cache);
@@ -535,6 +537,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
   router.register('POST', '/api/jobs/:id/notes', requireAuth(jobController.addNote));
   router.register('PATCH', '/api/jobs/:id/caution', requireAuth(jobController.setCaution));
   router.register('PATCH', '/api/jobs/:id/archive', requireAuth(jobController.setArchived));
+  router.register('DELETE', '/api/jobs/:id/draft', requireAuth(jobController.removeDraft));
 
   router.register('GET', '/api/muse/lookup', requireMuseAuth(museController.lookup));
   router.register('GET', '/api/muse/drafts', requireMuseAuth(museController.listDrafts));

@@ -221,6 +221,10 @@ data class JobApplicationListItemDto(
     val resumeTitle: String? = null,
     val resumeVersion: Int? = null,
     val resumeDriveUrl: String? = null,
+    val isDraft: Boolean = false,
+    val source: String = "web",
+    val externalRef: String? = null,
+    val promotedAt: String? = null,
     val archivedAt: String? = null,
     val createdAt: String = "",
     val updatedAt: String = ""
@@ -253,6 +257,10 @@ data class JobApplicationDetailDto(
     val resume: ResumeDto? = null,
     val statusHistory: List<StatusHistoryEntryDto> = emptyList(),
     val noteEntries: List<JobApplicationNoteDto> = emptyList(),
+    val isDraft: Boolean = false,
+    val source: String = "web",
+    val externalRef: String? = null,
+    val promotedAt: String? = null,
     val archivedAt: String? = null,
     val createdAt: String = "",
     val updatedAt: String = ""
@@ -292,6 +300,30 @@ data class UpdateJobApplicationInputDto(
     val notes: String? = null,
     val websiteId: String? = null,
     val hrContactIds: List<String>? = null,
+    val resumeId: String? = null
+)
+
+@Serializable
+data class UpdateDraftJobApplicationInputDto(
+    val jobTitle: String? = null,
+    val jobUrl: String? = null,
+    val status: String? = null,
+    val appliedAt: String? = null,
+    val salaryRange: String? = null,
+    val workMode: String? = null,
+    val location: String? = null,
+    val notes: String? = null,
+    val externalRef: String? = null,
+    val companyId: String? = null,
+    val websiteId: String? = null,
+    val hrContactIds: List<String>? = null,
+    val resumeId: String? = null
+)
+
+@Serializable
+data class PromoteDraftJobApplicationInputDto(
+    val status: String? = null,
+    val appliedAt: String? = null,
     val resumeId: String? = null
 )
 
@@ -587,7 +619,8 @@ fun JobApplicationListItemDto.toDomain() = JobApplicationListItem(
     id, jobTitle, jobUrl, ApplicationStatus.fromApi(status), appliedAt, workMode,
     salaryRange, location, companyId, companyName, websiteId, websiteUrl,
     hrContacts.map { it.toDomain() }, resumeId, resumeTitle, resumeVersion,
-    resumeDriveUrl, archivedAt, createdAt, updatedAt
+    resumeDriveUrl, isDraft, source, externalRef, promotedAt,
+    archivedAt, createdAt, updatedAt
 )
 fun JobCompanyDetailDto.toDomain() = JobCompanyDetail(
     id, name, industry, location, notes, websites.map { it.toDomain() }
@@ -597,6 +630,7 @@ fun JobApplicationDetailDto.toDomain() = JobApplicationDetail(
     salaryRange, location, notes, company.toDomain(), selectedWebsite?.toDomain(),
     hrContacts.map { it.toDomain() }, resume?.toDomain(),
     statusHistory.map { it.toDomain() }, noteEntries.map { it.toDomain() },
+    isDraft, source, externalRef, promotedAt,
     archivedAt, createdAt, updatedAt
 )
 fun LocationDto.toDomain() = LocationOption(name, iso2)

@@ -290,4 +290,19 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   const dropRedundantIdxSql = fs.readFileSync(dropRedundantIdxPath, 'utf8');
   assert.match(dropRedundantIdxSql, /DROP INDEX IF EXISTS job_applications_user_active_applied_idx/);
   assert.equal(forbiddenCommentPattern.test(dropRedundantIdxSql), false);
+
+  const separateDraftsPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/021_separate_drafts_table.sql'
+  );
+  const separateDraftsSql = fs.readFileSync(separateDraftsPath, 'utf8');
+  assert.match(separateDraftsSql, /CREATE TABLE IF NOT EXISTS job_application_drafts/);
+  assert.match(separateDraftsSql, /CREATE TABLE IF NOT EXISTS job_application_draft_hrs/);
+  assert.match(separateDraftsSql, /job_application_drafts_user_external_ref_uidx/);
+  assert.match(separateDraftsSql, /INSERT INTO job_application_drafts/);
+  assert.match(separateDraftsSql, /INSERT INTO job_application_draft_hrs/);
+  assert.match(separateDraftsSql, /DELETE FROM job_applications WHERE is_draft = TRUE/);
+  assert.match(separateDraftsSql, /DROP COLUMN IF EXISTS is_draft/);
+  assert.match(separateDraftsSql, /job_applications_user_active_applied_idx/);
+  assert.equal(forbiddenCommentPattern.test(separateDraftsSql), false);
 });

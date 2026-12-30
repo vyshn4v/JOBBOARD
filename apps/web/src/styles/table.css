@@ -387,6 +387,62 @@
   color: var(--muted);
 }
 
+.draft-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  margin-block-end: 16px;
+  border-block-end: 1px solid var(--border);
+}
+
+.draft-tab {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: max(40px, var(--target-size));
+  padding: 8px 18px;
+  border: 0;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: transparent;
+  color: var(--slate);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.draft-tab:hover {
+  color: var(--navy);
+  background: var(--surface-tint);
+}
+
+.draft-tab[aria-selected="true"] {
+  color: var(--indigo);
+  background: var(--bg);
+}
+
+.draft-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--indigo);
+}
+
+.draft-tab:focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: -2px;
+}
+
+.draft-tab-panel {
+  min-inline-size: 0;
+}
+
 #companies-table {
   --col-2: "Industry";
   --col-3: "Location";

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import {
+  deleteDraftJobApplication,
   fetchCautiousMatches,
   fetchJobApplicationDetail,
   setJobApplicationArchived,
@@ -33,9 +34,13 @@ import {
 } from '../types/index.js';
 import { attachFormValidationAccessibility } from '../utils/formAccessibility.js';
 import { cleanDraftContactValues } from '../utils/hrContacts.js';
+import { DraftViewCards } from './DraftViewPage.js';
+
+export type DraftDetailTab = 'view' | 'edit';
 
 interface DraftDetailsPageProps {
   jobId: string;
+  initialTab?: DraftDetailTab;
   companies: CompanyDto[];
   hrs: HrContactDto[];
   resumes: ResumeDto[];
@@ -48,6 +53,7 @@ type PendingNewHr = Omit<CreateHrContactInput, 'companyId'> & { tempId: string }
 
 export function DraftDetailsPage({
   jobId,
+  initialTab = 'view',
   companies,
   hrs,
   resumes,
@@ -59,7 +65,19 @@ export function DraftDetailsPage({
   const errorSummaryRef = useRef<HTMLDivElement | null>(null);
   const resumeSectionRef = useRef<HTMLFieldSetElement | null>(null);
   const resumeSelectRef = useRef<HTMLSelectElement | null>(null);
-  const focusedResumeRef = useRef(false);
+  const viewTabRef = useRef<HTMLButtonElement | null>(null);
+  const editTabRef = useRef<HTMLButtonElement | null>(null);
+
+  const [activeTab, setActiveTab] = useState<DraftDetailTab>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'edit' || params.get('focus') === 'resume') {
+      return 'edit';
+    }
+    return initialTab;
+  });
+  const [focusResumePending, setFocusResumePending] = useState(
+    () => new URLSearchParams(window.location.search).get('focus') === 'resume'
+  );
 
   const [detail, setDetail] = useState<JobApplicationDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
@@ -107,6 +125,8 @@ export function DraftDetailsPage({
   const [saving, setSaving] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [updatingArchive, setUpdatingArchive] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const [promoteOpen, setPromoteOpen] = useState(false);
 
@@ -177,6 +197,17 @@ export function DraftDetailsPage({
   }, [loadDetail]);
 
   useEffect(() => {
+    setActiveTab(() => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tab') === 'edit' || params.get('focus') === 'resume') {
+        return 'edit';
+      }
+      return initialTab;
+    });
+    setFocusResumePending(new URLSearchParams(window.location.search).get('focus') === 'resume');
+  }, [jobId, initialTab]);
+
+  useEffect(() => {
     const form = formRef.current;
     if (!form) {
       return;
@@ -185,20 +216,16 @@ export function DraftDetailsPage({
   }, [detail]);
 
   useEffect(() => {
-    if (!detail?.isDraft || !cautionSettled || focusedResumeRef.current) {
-      return;
-    }
-    const focusParam = new URLSearchParams(window.location.search).get('focus');
-    if (focusParam !== 'resume') {
+    if (!detail?.isDraft || detail.archivedAt !== null || activeTab !== 'edit' || !cautionSettled || !focusResumePending) {
       return;
     }
     const frame = window.requestAnimationFrame(() => {
-      focusedResumeRef.current = true;
+      setFocusResumePending(false);
       resumeSectionRef.current?.scrollIntoView({ behavior: 'auto', block: 'center' });
       resumeSelectRef.current?.focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [detail, cautionSettled]);
+  }, [detail, activeTab, cautionSettled, focusResumePending]);
 
   const companyOptions = useMemo(() => {
     if (!detail) {
@@ -516,8 +543,10 @@ export function DraftDetailsPage({
 
       const updated = await updateDraftJobApplication(detail.id, payload);
       await onRefreshAll();
+      setDetail(updated);
+      syncFromDetail(updated);
+      setActiveTab('view');
       onNotify(`Saved draft changes for ${updated.jobTitle}.`);
-      onNavigate(`/drafts/${updated.id}`);
     } catch (error) {
       setUploadStage(null);
       setFormError(
@@ -540,6 +569,9 @@ export function DraftDetailsPage({
       syncFromDetail(updated);
       setArchiveOpen(false);
       onNotify(archived ? 'Draft archived.' : 'Draft restored.');
+      if (archived) {
+        setActiveTab('view');
+      }
     } catch (error) {
       onNotify(
         error instanceof Error ? error.message : 'Unable to update draft archive state.',
@@ -547,6 +579,39 @@ export function DraftDetailsPage({
       );
     } finally {
       setUpdatingArchive(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!detail) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      await deleteDraftJobApplication(detail.id);
+      setDeleteOpen(false);
+      await onRefreshAll();
+      onNotify(`Deleted draft for ${detail.jobTitle}.`);
+      onNavigate('/drafts');
+    } catch (error) {
+      onNotify(
+        error instanceof Error ? error.message : 'Unable to delete draft.',
+        'error'
+      );
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowLeft' || event.key === 'Home') {
+      event.preventDefault();
+      setActiveTab('view');
+      viewTabRef.current?.focus();
+    } else if (event.key === 'ArrowRight' || event.key === 'End') {
+      event.preventDefault();
+      setActiveTab('edit');
+      editTabRef.current?.focus();
     }
   };
 
@@ -593,31 +658,22 @@ export function DraftDetailsPage({
 
   const canPromote = detail.resume !== null && detail.archivedAt === null;
   const source = detail.source === 'muse' ? 'muse' : 'web';
+  const effectiveTab: DraftDetailTab = detail.archivedAt !== null ? 'view' : activeTab;
 
   return (
     <section className="stripe-container narrow-container">
       <div className="breadcrumb-row">
         <a
-          href={`/drafts/${detail.id}`}
+          href="/drafts"
           className="accent-link"
           onClick={(e) => {
             e.preventDefault();
-            onNavigate(`/drafts/${detail.id}`);
+            onNavigate('/drafts');
           }}
         >
-          ‹ Back to draft
+          ‹ Back to drafts
         </a>
         <div className="action-cell-group">
-          <a
-            href="/drafts"
-            className="btn btn-outline btn-sm"
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigate('/drafts');
-            }}
-          >
-            All drafts
-          </a>
           {detail.archivedAt ? (
             <button
               type="button"
@@ -636,6 +692,13 @@ export function DraftDetailsPage({
               Archive draft
             </button>
           )}
+          <button
+            type="button"
+            className="btn btn-danger btn-sm"
+            onClick={() => setDeleteOpen(true)}
+          >
+            Delete draft
+          </button>
         </div>
       </div>
 
@@ -649,7 +712,7 @@ export function DraftDetailsPage({
             </span>
           </div>
           <p className="detail-sub">
-            Editing draft • {detail.company.name} • Updated {detail.updatedAt.slice(0, 10)}
+            {detail.company.name} • Updated {detail.updatedAt.slice(0, 10)}
             {detail.externalRef ? ` • Ref ${detail.externalRef}` : ''}
             {detail.archivedAt ? ` • Archived ${detail.archivedAt.slice(0, 10)}` : ''}
           </p>
@@ -667,24 +730,91 @@ export function DraftDetailsPage({
           )}
           <p className="draft-promote-hint">
             {detail.archivedAt
-              ? 'Restore this archived draft before moving it to Applications.'
+              ? 'Restore this archived draft before editing or moving it to Applications.'
               : detail.resume
-                ? 'Ready to move into Applications once your details look accurate.'
+                ? 'Review the details below before moving this draft to Applications.'
                 : hasUnsavedResumeSelection
-                  ? 'Save draft changes first to attach the selected resume, then move to Applications.'
-                  : 'Attach a resume in section 4 and save draft changes before moving this draft to Applications.'}
+                  ? 'Save draft changes in the Edit tab to attach the selected resume, then move to Applications.'
+                  : 'Attach a Drive resume in the Edit tab before moving this draft to Applications.'}
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-stripe"
-          disabled={!canPromote}
-          onClick={() => setPromoteOpen(true)}
-        >
-          Move to Applications ›
-        </button>
+        <div className="action-cell-group">
+          {!detail.resume && detail.archivedAt === null && effectiveTab === 'view' ? (
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => {
+                setActiveTab('edit');
+                setFocusResumePending(true);
+              }}
+            >
+              Attach resume
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="btn btn-stripe"
+            disabled={!canPromote}
+            onClick={() => setPromoteOpen(true)}
+          >
+            Move to Applications ›
+          </button>
+        </div>
       </div>
 
+      {detail.archivedAt === null ? (
+        <div
+          className="draft-tabs"
+          role="tablist"
+          aria-label="Draft view and edit mode"
+          onKeyDown={handleTabKeyDown}
+        >
+          <button
+            ref={viewTabRef}
+            id="draft-tab-view"
+            type="button"
+            role="tab"
+            className="draft-tab"
+            aria-selected={effectiveTab === 'view'}
+            tabIndex={effectiveTab === 'view' ? 0 : -1}
+            onClick={() => setActiveTab('view')}
+          >
+            View
+          </button>
+          <button
+            ref={editTabRef}
+            id="draft-tab-edit"
+            type="button"
+            role="tab"
+            className="draft-tab"
+            aria-selected={effectiveTab === 'edit'}
+            tabIndex={effectiveTab === 'edit' ? 0 : -1}
+            onClick={() => setActiveTab('edit')}
+          >
+            Edit
+          </button>
+        </div>
+      ) : null}
+
+      <div
+        role="tabpanel"
+        aria-labelledby={detail.archivedAt === null ? 'draft-tab-view' : undefined}
+        className="draft-tab-panel"
+        hidden={effectiveTab !== 'view'}
+      >
+        <DraftViewCards
+          detail={detail}
+          cautiousMatches={cautiousMatches}
+          onNavigate={onNavigate}
+        />
+      </div>
+
+      <div
+        role="tabpanel"
+        aria-labelledby="draft-tab-edit"
+        className="draft-tab-panel"
+        hidden={effectiveTab !== 'edit'}
+      >
       <form ref={formRef} className="stripe-form-panel" onSubmit={handleSaveDraft} noValidate>
         {formError ? (
           <div ref={errorSummaryRef} tabIndex={-1} className="alert-error" role="alert">
@@ -1275,16 +1405,17 @@ export function DraftDetailsPage({
         </fieldset>
 
         <div className="form-footer">
-          <a
-            href={`/drafts/${detail.id}`}
+          <button
+            type="button"
             className="btn btn-outline"
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigate(`/drafts/${detail.id}`);
+            onClick={() => {
+              syncFromDetail(detail);
+              setFormError(null);
+              setActiveTab('view');
             }}
           >
             Cancel
-          </a>
+          </button>
           <div className="action-cell-group">
             {detail.archivedAt === null ? (
               <button type="submit" className="btn btn-outline" disabled={saving}>
@@ -1302,6 +1433,7 @@ export function DraftDetailsPage({
           </div>
         </div>
       </form>
+      </div>
 
       <DraftPromoteModal
         open={promoteOpen}
@@ -1329,6 +1461,23 @@ export function DraftDetailsPage({
         busy={updatingArchive}
         onCancel={() => setArchiveOpen(false)}
         onConfirm={() => void handleSetArchived(true)}
+      />
+
+      <ConfirmDialog
+        open={deleteOpen}
+        title="Delete draft permanently?"
+        description={
+          <>
+            This permanently deletes <strong>{detail.jobTitle}</strong> from drafts. Company
+            records, HR contacts, and Drive resumes will be kept.
+          </>
+        }
+        confirmLabel="Delete draft"
+        confirmVariant="danger"
+        busyLabel="Deleting..."
+        busy={deleting}
+        onCancel={() => setDeleteOpen(false)}
+        onConfirm={() => void handleDelete()}
       />
     </section>
   );

@@ -23,7 +23,7 @@ const RESUME_SELECT_COLUMNS = `
   (
     SELECT COUNT(*)::int
     FROM job_applications j
-    WHERE j.resume_id = r.id AND j.user_id = r.user_id AND j.is_draft = FALSE
+    WHERE j.resume_id = r.id AND j.user_id = r.user_id
   ) AS application_count
 `;
 

@@ -2,6 +2,9 @@ package com.vyshnavpc.jobboard
 
 import com.vyshnavpc.jobboard.data.dto.AddJobApplicationNoteInputDto
 import com.vyshnavpc.jobboard.data.dto.JobApplicationDetailDto
+import com.vyshnavpc.jobboard.data.dto.JobApplicationListItemDto
+import com.vyshnavpc.jobboard.data.dto.PromoteDraftJobApplicationInputDto
+import com.vyshnavpc.jobboard.data.dto.UpdateDraftJobApplicationInputDto
 import com.vyshnavpc.jobboard.data.dto.UpdateUsefulLinkReadInputDto
 import com.vyshnavpc.jobboard.data.dto.UsefulLinkDto
 import com.vyshnavpc.jobboard.data.dto.toDomain
@@ -107,5 +110,37 @@ class DtoMappingTest {
     fun addJobApplicationNoteInputEncodesContent() {
         val encoded = json.encodeToString(AddJobApplicationNoteInputDto(content = "Follow up Monday"))
         assertEquals("""{"content":"Follow up Monday"}""", encoded)
+    }
+
+    @Test
+    fun draftFieldsDeserializeAndEncodeSafely() {
+        val raw = """
+            {
+              "id": "draft-1",
+              "jobTitle": "Staff Engineer",
+              "status": "SAVED",
+              "appliedAt": "2026-12-30",
+              "companyId": "comp-1",
+              "companyName": "Acme",
+              "isDraft": true,
+              "source": "muse",
+              "externalRef": "muse:acme:1"
+            }
+        """.trimIndent()
+        val item = json.decodeFromString(JobApplicationListItemDto.serializer(), raw).toDomain()
+        assertTrue(item.isDraft)
+        assertEquals("muse", item.source)
+        assertEquals("muse:acme:1", item.externalRef)
+        assertNull(item.promotedAt)
+
+        val updatePayload = json.encodeToString(
+            UpdateDraftJobApplicationInputDto(jobTitle = "Principal Engineer", location = "Remote")
+        )
+        assertEquals("""{"jobTitle":"Principal Engineer","location":"Remote"}""", updatePayload)
+
+        val promotePayload = json.encodeToString(
+            PromoteDraftJobApplicationInputDto(status = "APPLIED", appliedAt = "2026-12-30")
+        )
+        assertEquals("""{"status":"APPLIED","appliedAt":"2026-12-30"}""", promotePayload)
     }
 }

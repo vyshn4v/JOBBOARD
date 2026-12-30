@@ -234,6 +234,10 @@ data class JobApplicationListItem(
     val resumeTitle: String?,
     val resumeVersion: Int?,
     val resumeDriveUrl: String?,
+    val isDraft: Boolean = false,
+    val source: String = "web",
+    val externalRef: String? = null,
+    val promotedAt: String? = null,
     val archivedAt: String?,
     val createdAt: String,
     val updatedAt: String
@@ -266,6 +270,10 @@ data class JobApplicationDetail(
     val resume: Resume?,
     val statusHistory: List<StatusHistoryEntry>,
     val noteEntries: List<JobApplicationNote> = emptyList(),
+    val isDraft: Boolean = false,
+    val source: String = "web",
+    val externalRef: String? = null,
+    val promotedAt: String? = null,
     val archivedAt: String?,
     val createdAt: String,
     val updatedAt: String

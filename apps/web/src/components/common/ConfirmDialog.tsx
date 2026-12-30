@@ -6,6 +6,7 @@ interface ConfirmDialogProps {
   title: string;
   description: ReactNode;
   confirmLabel?: string;
+  confirmVariant?: 'primary' | 'danger';
   busyLabel?: string;
   busy?: boolean;
   onCancel: () => void;
@@ -17,6 +18,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = 'Confirm',
+  confirmVariant = 'primary',
   busyLabel = 'Saving...',
   busy = false,
   onCancel,
@@ -38,7 +40,7 @@ export function ConfirmDialog({
         </button>
         <button
           type="button"
-          className="btn btn-stripe"
+          className={confirmVariant === 'danger' ? 'btn btn-danger' : 'btn btn-stripe'}
           disabled={busy}
           onClick={onConfirm}
         >

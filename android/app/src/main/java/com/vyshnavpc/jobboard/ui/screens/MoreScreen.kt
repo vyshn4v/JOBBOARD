@@ -26,6 +26,7 @@ fun MoreScreen(
     user: AuthUser?,
     driveFolder: DriveFolderStatus?,
     resumeCount: Int,
+    onOpenDrafts: () -> Unit,
     onOpenResumes: () -> Unit,
     onOpenUsefulLinks: () -> Unit,
     onOpenLeetCode: () -> Unit,
@@ -65,6 +66,8 @@ fun MoreScreen(
                 .border(1.dp, JobboardTokens.Border, JobboardTokens.SharpShape)
                 .background(JobboardTokens.Bg)
         ) {
+            MoreRow(AppIcons.Briefcase, "Drafts", "Review Muse drafts, attach resumes, and move to Jobs", onOpenDrafts)
+            HorizontalDivider(color = JobboardTokens.Border)
             MoreRow(AppIcons.File, "Resumes", "$resumeCount tracked versions in Google Drive", onOpenResumes)
             HorizontalDivider(color = JobboardTokens.Border)
             MoreRow(AppIcons.Link, "Useful Links", "Saved documentation, references, and sub-links", onOpenUsefulLinks)

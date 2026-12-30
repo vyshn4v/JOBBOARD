@@ -32,6 +32,7 @@ fun ApplicationDetailScreen(
     onBack: () -> Unit,
     onOpenCompany: (String) -> Unit,
     onOpenHr: (String) -> Unit,
+    onOpenDraft: ((String) -> Unit)? = null,
     onRefreshShared: () -> Unit,
     onNotify: (String, Boolean) -> Unit
 ) {
@@ -152,6 +153,32 @@ fun ApplicationDetailScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (current.isDraft && onOpenDraft != null) {
+                StripeCard(
+                    backgroundColor = JobboardTokens.MediumBg,
+                    borderColor = JobboardTokens.MediumBorder,
+                    padding = 12.dp
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "This record is a draft. Open it in Drafts to edit or move it.",
+                            color = JobboardTokens.MediumText,
+                            fontSize = 12.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        StripePrimaryButton(
+                            text = "Open ›",
+                            compact = true,
+                            onClick = { onOpenDraft(current.id) }
+                        )
+                    }
+                }
+            }
             StripeCard {
                 Text(current.jobTitle, style = MaterialTheme.typography.headlineSmall)
                 Spacer(Modifier.height(4.dp))

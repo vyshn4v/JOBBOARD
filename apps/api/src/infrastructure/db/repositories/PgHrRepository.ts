@@ -84,7 +84,7 @@ const HR_SELECT_COLUMNS = `
           COUNT(*)::int AS application_count,
           COUNT(*) FILTER (WHERE j.cautioned_at IS NOT NULL)::int AS cautious_application_count
         FROM job_application_hrs jah
-        INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id AND j.is_draft = FALSE
+        INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id
         INNER JOIN companies jc ON jc.id = j.company_id
         WHERE jah.hr_contact_id = h.id
         GROUP BY jc.id, jc.name
@@ -103,7 +103,7 @@ const HR_COUNT_LATERAL_SQL = `
       COUNT(*)::int AS application_count,
       COUNT(*) FILTER (WHERE j.cautioned_at IS NOT NULL)::int AS cautious_application_count
     FROM job_application_hrs jah
-    INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id AND j.is_draft = FALSE
+    INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id
     WHERE jah.hr_contact_id = h.id
   ) hr_app_counts ON TRUE
 `;
@@ -135,7 +135,7 @@ const HR_DETAIL_SELECT_SQL = `
           ORDER BY (j.cautioned_at IS NOT NULL) DESC, j.applied_at DESC, j.created_at DESC, j.id DESC
         )
         FROM job_application_hrs jah
-        INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id AND j.is_draft = FALSE
+        INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id
         INNER JOIN companies jc ON jc.id = j.company_id
         WHERE jah.hr_contact_id = h.id
       ),
@@ -258,7 +258,6 @@ function buildHrWhere(
           WHERE jah_c.hr_contact_id = h.id
             AND j_c.user_id = h.user_id
             AND j_c.company_id = $${idx}
-            AND j_c.is_draft = FALSE
         )
       )`
     );
@@ -287,7 +286,6 @@ function buildHrWhere(
           INNER JOIN companies c_q ON c_q.id = j_q.company_id
           WHERE jah_q.hr_contact_id = h.id
             AND j_q.user_id = h.user_id
-            AND j_q.is_draft = FALSE
             AND c_q.name ILIKE $${idx}
         )
       )`
