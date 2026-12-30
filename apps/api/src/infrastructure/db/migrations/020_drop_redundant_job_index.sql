@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS job_applications_user_active_applied_idx;

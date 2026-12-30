@@ -282,4 +282,12 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   assert.match(draftsSql, /job_applications_user_live_active_idx/);
   assert.match(draftsSql, /job_applications_user_job_url_lower_idx/);
   assert.equal(forbiddenCommentPattern.test(draftsSql), false);
+
+  const dropRedundantIdxPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/020_drop_redundant_job_index.sql'
+  );
+  const dropRedundantIdxSql = fs.readFileSync(dropRedundantIdxPath, 'utf8');
+  assert.match(dropRedundantIdxSql, /DROP INDEX IF EXISTS job_applications_user_active_applied_idx/);
+  assert.equal(forbiddenCommentPattern.test(dropRedundantIdxSql), false);
 });

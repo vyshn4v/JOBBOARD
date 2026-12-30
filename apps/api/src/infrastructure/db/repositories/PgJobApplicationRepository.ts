@@ -737,10 +737,10 @@ function buildJobListWhere(
       `(
         j.job_title ILIKE $${idx}
         OR c.name ILIKE $${idx}
-        OR COALESCE(j.location, '') ILIKE $${idx}
-        OR COALESCE(j.job_url, '') ILIKE $${idx}
-        OR COALESCE(j.notes, '') ILIKE $${idx}
-        OR COALESCE(j.caution_reason, '') ILIKE $${idx}
+        OR j.location ILIKE $${idx}
+        OR j.job_url ILIKE $${idx}
+        OR j.notes ILIKE $${idx}
+        OR j.caution_reason ILIKE $${idx}
         OR EXISTS (
           SELECT 1
           FROM job_application_notes n2
@@ -748,7 +748,7 @@ function buildJobListWhere(
             AND n2.user_id = j.user_id
             AND n2.content ILIKE $${idx}
         )
-        OR COALESCE(w.url, '') ILIKE $${idx}
+        OR w.url ILIKE $${idx}
         OR EXISTS (
           SELECT 1
           FROM job_application_hrs jah2
@@ -757,8 +757,8 @@ function buildJobListWhere(
             AND h2.user_id = j.user_id
             AND (
               h2.full_name ILIKE $${idx}
-              OR COALESCE(h2.email, '') ILIKE $${idx}
-              OR COALESCE(h2.phone, '') ILIKE $${idx}
+              OR h2.email ILIKE $${idx}
+              OR h2.phone ILIKE $${idx}
               OR EXISTS (
                 SELECT 1
                 FROM hr_contact_methods hm2
@@ -895,7 +895,7 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
          j.archived_at,
          (
            ($2::uuid IS NOT NULL AND j.company_id = $2::uuid)
-           OR ($3::text IS NOT NULL AND LOWER(BTRIM(c.name)) = LOWER(BTRIM($3::text)))
+           OR ($3::text IS NOT NULL AND LOWER(c.name) = LOWER(BTRIM($3::text)))
          ) AS matched_company,
          COALESCE(
            (
@@ -931,7 +931,7 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
          AND j.cautioned_at IS NOT NULL
          AND (
            ($2::uuid IS NOT NULL AND j.company_id = $2::uuid)
-           OR ($3::text IS NOT NULL AND LOWER(BTRIM(c.name)) = LOWER(BTRIM($3::text)))
+           OR ($3::text IS NOT NULL AND LOWER(c.name) = LOWER(BTRIM($3::text)))
            OR (
              CARDINALITY($4::uuid[]) > 0
              AND EXISTS (

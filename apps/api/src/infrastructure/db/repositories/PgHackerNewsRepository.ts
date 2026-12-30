@@ -76,7 +76,7 @@ function resolveHackerNewsOrderBy(sort: HackerNewsSort | undefined): string {
   if (sort === 'comments') {
     return 'ORDER BY comments_count DESC NULLS LAST, rank ASC, hn_id DESC';
   }
-  return 'ORDER BY posted_at DESC NULLS LAST, first_seen_at DESC, rank ASC, hn_id DESC';
+  return 'ORDER BY posted_at DESC NULLS LAST, first_seen_at DESC, rank ASC';
 }
 
 const HN_STORY_COLUMNS = `
@@ -106,7 +106,7 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
     const result = await db.query<HackerNewsStoryRow>(
       `SELECT ${HN_STORY_COLUMNS}
        FROM hacker_news_stories
-       ORDER BY posted_at DESC NULLS LAST, first_seen_at DESC, rank ASC, hn_id DESC
+       ORDER BY posted_at DESC NULLS LAST, first_seen_at DESC, rank ASC
        LIMIT $1`,
       [boundedLimit]
     );
@@ -388,21 +388,17 @@ export class PgHackerNewsRepository implements HackerNewsRepository {
          s.last_digest_date,
          s.last_run_error,
          s.last_sync_error,
-         (
-           SELECT COUNT(*)::int
-           FROM hacker_news_stories
-           WHERE emailed_at IS NULL
-         ) AS new_count,
-         (
-           SELECT COUNT(*)::int
-           FROM hacker_news_stories
-           WHERE read_at IS NULL
-         ) AS unread_count,
-         (
-           SELECT COUNT(*)::int
-           FROM hacker_news_stories
-         ) AS total_tracked
+         counts.new_count,
+         counts.unread_count,
+         counts.total_tracked
        FROM hacker_news_digest_state s
+       CROSS JOIN (
+         SELECT
+           COUNT(*) FILTER (WHERE emailed_at IS NULL)::int AS new_count,
+           COUNT(*) FILTER (WHERE read_at IS NULL)::int AS unread_count,
+           COUNT(*)::int AS total_tracked
+         FROM hacker_news_stories
+       ) counts
        WHERE s.id = 1
        LIMIT 1`
     );

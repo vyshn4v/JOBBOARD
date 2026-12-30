@@ -884,11 +884,11 @@ test('Repositories isolate is_draft rows from live lists, counts, and caution lo
 
   capturedSql.length = 0;
   await new PgCompanyRepository(fakePool).listByUser(userId);
-  assert.equal((capturedSql[0] ?? '').match(/j\.is_draft = FALSE/g)?.length, 3);
+  assert.equal((capturedSql[0] ?? '').match(/j\.is_draft = FALSE/g)?.length, 2);
 
   capturedSql.length = 0;
   await new PgHrRepository(fakePool).listByUser(userId, { companyId, query: 'stripe' });
-  assert.ok(((capturedSql[0] ?? '').match(/is_draft = FALSE/g)?.length ?? 0) >= 5);
+  assert.equal((capturedSql[0] ?? '').match(/is_draft = FALSE/g)?.length, 4);
 
   capturedSql.length = 0;
   await new PgResumeRepository(fakePool).listByUser(userId);

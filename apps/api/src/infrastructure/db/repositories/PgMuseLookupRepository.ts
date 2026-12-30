@@ -111,7 +111,7 @@ const MUSE_LOOKUP_SQL = `
       c.notes,
       c.updated_at,
       (
-        ($3::text IS NOT NULL AND LOWER(BTRIM(c.name)) = LOWER(BTRIM($3::text)))
+        ($3::text IS NOT NULL AND LOWER(c.name) = LOWER(BTRIM($3::text)))
         OR (
           $4::text IS NOT NULL
           AND EXISTS (
@@ -172,7 +172,7 @@ const MUSE_LOOKUP_SQL = `
         OR (
           $6::text IS NOT NULL
           AND (
-            LOWER(COALESCE(h.email, '')) = LOWER($6::text)
+            LOWER(h.email) = LOWER($6::text)
             OR EXISTS (
               SELECT 1
               FROM hr_contact_methods hm_e
@@ -186,7 +186,7 @@ const MUSE_LOOKUP_SQL = `
         OR (
           $7::text IS NOT NULL
           AND (
-            LOWER(COALESCE(h.phone, '')) = LOWER($7::text)
+            LOWER(h.phone) = LOWER($7::text)
             OR EXISTS (
               SELECT 1
               FROM hr_contact_methods hm_p
@@ -459,12 +459,12 @@ const MUSE_LOOKUP_SQL = `
             j.created_at,
             ARRAY_REMOVE(
               ARRAY[
-                CASE WHEN $10::text IS NOT NULL AND LOWER(COALESCE(j.external_ref, '')) = LOWER($10::text) THEN 'externalRef' END,
-                CASE WHEN $9::text IS NOT NULL AND LOWER(COALESCE(j.job_url, '')) = LOWER($9::text) THEN 'jobUrl' END,
+                CASE WHEN $10::text IS NOT NULL AND LOWER(j.external_ref) = LOWER($10::text) THEN 'externalRef' END,
+                CASE WHEN $9::text IS NOT NULL AND LOWER(j.job_url) = LOWER($9::text) THEN 'jobUrl' END,
                 CASE WHEN $3::text IS NOT NULL AND $8::text IS NOT NULL AND c.name ILIKE '%' || $3::text || '%' AND j.job_title ILIKE '%' || $8::text || '%' THEN 'companyAndTitle' END,
                 CASE WHEN $8::text IS NOT NULL AND $3::text IS NULL AND j.job_title ILIKE '%' || $8::text || '%' THEN 'jobTitle' END,
                 CASE WHEN $3::text IS NOT NULL AND $8::text IS NULL AND c.name ILIKE '%' || $3::text || '%' THEN 'companyName' END,
-                CASE WHEN $2::text IS NOT NULL AND (j.job_title ILIKE '%' || $2::text || '%' OR c.name ILIKE '%' || $2::text || '%' OR COALESCE(j.job_url, '') ILIKE '%' || $2::text || '%' OR COALESCE(j.external_ref, '') ILIKE '%' || $2::text || '%') THEN 'query' END
+                CASE WHEN $2::text IS NOT NULL AND (j.job_title ILIKE '%' || $2::text || '%' OR c.name ILIKE '%' || $2::text || '%' OR j.job_url ILIKE '%' || $2::text || '%' OR j.external_ref ILIKE '%' || $2::text || '%') THEN 'query' END
               ],
               NULL
             ) AS matched_by
@@ -473,9 +473,9 @@ const MUSE_LOOKUP_SQL = `
           WHERE j.user_id = $1
             AND j.is_draft = FALSE
             AND (
-              ($2::text IS NOT NULL AND (j.job_title ILIKE '%' || $2::text || '%' OR c.name ILIKE '%' || $2::text || '%' OR COALESCE(j.job_url, '') ILIKE '%' || $2::text || '%' OR COALESCE(j.external_ref, '') ILIKE '%' || $2::text || '%'))
-              OR ($10::text IS NOT NULL AND LOWER(COALESCE(j.external_ref, '')) = LOWER($10::text))
-              OR ($9::text IS NOT NULL AND LOWER(COALESCE(j.job_url, '')) = LOWER($9::text))
+              ($2::text IS NOT NULL AND (j.job_title ILIKE '%' || $2::text || '%' OR c.name ILIKE '%' || $2::text || '%' OR j.job_url ILIKE '%' || $2::text || '%' OR j.external_ref ILIKE '%' || $2::text || '%'))
+              OR ($10::text IS NOT NULL AND LOWER(j.external_ref) = LOWER($10::text))
+              OR ($9::text IS NOT NULL AND LOWER(j.job_url) = LOWER($9::text))
               OR ($3::text IS NOT NULL AND $8::text IS NOT NULL AND c.name ILIKE '%' || $3::text || '%' AND j.job_title ILIKE '%' || $8::text || '%')
               OR ($8::text IS NOT NULL AND $3::text IS NULL AND j.job_title ILIKE '%' || $8::text || '%')
               OR ($3::text IS NOT NULL AND $8::text IS NULL AND c.name ILIKE '%' || $3::text || '%')
@@ -519,12 +519,12 @@ const MUSE_LOOKUP_SQL = `
             j.created_at,
             ARRAY_REMOVE(
               ARRAY[
-                CASE WHEN $10::text IS NOT NULL AND LOWER(COALESCE(j.external_ref, '')) = LOWER($10::text) THEN 'externalRef' END,
-                CASE WHEN $9::text IS NOT NULL AND LOWER(COALESCE(j.job_url, '')) = LOWER($9::text) THEN 'jobUrl' END,
+                CASE WHEN $10::text IS NOT NULL AND LOWER(j.external_ref) = LOWER($10::text) THEN 'externalRef' END,
+                CASE WHEN $9::text IS NOT NULL AND LOWER(j.job_url) = LOWER($9::text) THEN 'jobUrl' END,
                 CASE WHEN $3::text IS NOT NULL AND $8::text IS NOT NULL AND c.name ILIKE '%' || $3::text || '%' AND j.job_title ILIKE '%' || $8::text || '%' THEN 'companyAndTitle' END,
                 CASE WHEN $8::text IS NOT NULL AND $3::text IS NULL AND j.job_title ILIKE '%' || $8::text || '%' THEN 'jobTitle' END,
                 CASE WHEN $3::text IS NOT NULL AND $8::text IS NULL AND c.name ILIKE '%' || $3::text || '%' THEN 'companyName' END,
-                CASE WHEN $2::text IS NOT NULL AND (j.job_title ILIKE '%' || $2::text || '%' OR c.name ILIKE '%' || $2::text || '%' OR COALESCE(j.job_url, '') ILIKE '%' || $2::text || '%' OR COALESCE(j.external_ref, '') ILIKE '%' || $2::text || '%') THEN 'query' END
+                CASE WHEN $2::text IS NOT NULL AND (j.job_title ILIKE '%' || $2::text || '%' OR c.name ILIKE '%' || $2::text || '%' OR j.job_url ILIKE '%' || $2::text || '%' OR j.external_ref ILIKE '%' || $2::text || '%') THEN 'query' END
               ],
               NULL
             ) AS matched_by
@@ -535,9 +535,9 @@ const MUSE_LOOKUP_SQL = `
             AND j.archived_at IS NULL
             AND (
               ($2::text IS NULL AND $3::text IS NULL AND $8::text IS NULL AND $9::text IS NULL AND $10::text IS NULL)
-              OR ($2::text IS NOT NULL AND (j.job_title ILIKE '%' || $2::text || '%' OR c.name ILIKE '%' || $2::text || '%' OR COALESCE(j.job_url, '') ILIKE '%' || $2::text || '%' OR COALESCE(j.external_ref, '') ILIKE '%' || $2::text || '%'))
-              OR ($10::text IS NOT NULL AND LOWER(COALESCE(j.external_ref, '')) = LOWER($10::text))
-              OR ($9::text IS NOT NULL AND LOWER(COALESCE(j.job_url, '')) = LOWER($9::text))
+              OR ($2::text IS NOT NULL AND (j.job_title ILIKE '%' || $2::text || '%' OR c.name ILIKE '%' || $2::text || '%' OR j.job_url ILIKE '%' || $2::text || '%' OR j.external_ref ILIKE '%' || $2::text || '%'))
+              OR ($10::text IS NOT NULL AND LOWER(j.external_ref) = LOWER($10::text))
+              OR ($9::text IS NOT NULL AND LOWER(j.job_url) = LOWER($9::text))
               OR ($3::text IS NOT NULL AND $8::text IS NOT NULL AND c.name ILIKE '%' || $3::text || '%' AND j.job_title ILIKE '%' || $8::text || '%')
               OR ($8::text IS NOT NULL AND $3::text IS NULL AND j.job_title ILIKE '%' || $8::text || '%')
               OR ($3::text IS NOT NULL AND $8::text IS NULL AND c.name ILIKE '%' || $3::text || '%')

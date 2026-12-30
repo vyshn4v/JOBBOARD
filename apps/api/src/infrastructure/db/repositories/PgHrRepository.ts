@@ -64,18 +64,8 @@ const HR_SELECT_COLUMNS = `
   h.linkedin_url,
   h.role_title,
   h.notes,
-  (
-    SELECT COUNT(*)::int
-    FROM job_application_hrs jah
-    INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id AND j.is_draft = FALSE
-    WHERE jah.hr_contact_id = h.id
-  ) AS application_count,
-  (
-    SELECT COUNT(*)::int
-    FROM job_application_hrs jah
-    INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id AND j.is_draft = FALSE
-    WHERE jah.hr_contact_id = h.id AND j.cautioned_at IS NOT NULL
-  ) AS cautious_application_count,
+  COALESCE(hr_app_counts.application_count, 0) AS application_count,
+  COALESCE(hr_app_counts.cautious_application_count, 0) AS cautious_application_count,
   COALESCE(
     (
       SELECT json_agg(
@@ -107,10 +97,22 @@ const HR_SELECT_COLUMNS = `
   h.updated_at
 `;
 
+const HR_COUNT_LATERAL_SQL = `
+  LEFT JOIN LATERAL (
+    SELECT
+      COUNT(*)::int AS application_count,
+      COUNT(*) FILTER (WHERE j.cautioned_at IS NOT NULL)::int AS cautious_application_count
+    FROM job_application_hrs jah
+    INNER JOIN job_applications j ON j.id = jah.job_application_id AND j.user_id = h.user_id AND j.is_draft = FALSE
+    WHERE jah.hr_contact_id = h.id
+  ) hr_app_counts ON TRUE
+`;
+
 const HR_SELECT_SQL = `
   SELECT ${HR_SELECT_COLUMNS}
   FROM hr_contacts h
   LEFT JOIN companies c ON c.id = h.company_id AND c.user_id = h.user_id
+  ${HR_COUNT_LATERAL_SQL}
 `;
 
 const HR_DETAIL_SELECT_SQL = `
@@ -141,6 +143,7 @@ const HR_DETAIL_SELECT_SQL = `
     ) AS linked_applications
   FROM hr_contacts h
   LEFT JOIN companies c ON c.id = h.company_id AND c.user_id = h.user_id
+  ${HR_COUNT_LATERAL_SQL}
 `;
 
 function mapHrRow(row: HrContactRow): HrContactDto {

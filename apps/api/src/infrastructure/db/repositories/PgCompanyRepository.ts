@@ -85,17 +85,16 @@ const COMPANY_SELECT_SQL = `
           )
         )
     ) AS hr_count,
-    (
-      SELECT COUNT(*)::int
-      FROM job_applications j
-      WHERE j.company_id = c.id AND j.user_id = c.user_id AND j.is_draft = FALSE
-    ) AS application_count,
-    (
-      SELECT COUNT(*)::int
-      FROM job_applications j
-      WHERE j.company_id = c.id AND j.user_id = c.user_id AND j.is_draft = FALSE AND j.cautioned_at IS NOT NULL
-    ) AS cautious_application_count
+    COALESCE(app_counts.application_count, 0) AS application_count,
+    COALESCE(app_counts.cautious_application_count, 0) AS cautious_application_count
   FROM companies c
+  LEFT JOIN LATERAL (
+    SELECT
+      COUNT(*)::int AS application_count,
+      COUNT(*) FILTER (WHERE j.cautioned_at IS NOT NULL)::int AS cautious_application_count
+    FROM job_applications j
+    WHERE j.company_id = c.id AND j.user_id = c.user_id AND j.is_draft = FALSE
+  ) app_counts ON TRUE
 `;
 
 function mapCompanyRow(row: CompanyDtoRow): CompanyDto {

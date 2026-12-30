@@ -411,7 +411,7 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
       `SELECT
          MIN(t->>'name') AS name,
          t->>'slug' AS slug,
-         COUNT(DISTINCT c.title_slug)::int AS question_count
+         COUNT(*)::int AS question_count
        FROM leetcode_catalog_questions c,
             jsonb_array_elements(c.topic_tags) AS t
        WHERE COALESCE(t->>'slug', '') <> ''
@@ -427,24 +427,10 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
     return tags.map((tag) => ({ ...tag }));
   }
 
-  async searchCatalog(
-    userId: string,
+  private async buildCatalogFilterWhere(
     filters: LeetCodeCatalogSearchFilters
-  ): Promise<LeetCodeSearchResponseDto> {
-    const db = requirePool(this.pool);
-    const syncStatus = await this.getCatalogSyncStatus(filters.staleThresholdMs);
-    if (!isUuid(userId)) {
-      return {
-        items: [],
-        total: 0,
-        page: filters.page,
-        limit: filters.limit,
-        syncStatus,
-        activeUnsolvedQuestion: null
-      };
-    }
-
-    const params: unknown[] = [userId];
+  ): Promise<{ whereClause: string; params: unknown[] }> {
+    const params: unknown[] = [];
     const whereParts: string[] = [];
 
     if (filters.query && filters.query.trim().length > 0) {
@@ -503,42 +489,85 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
       }
     }
 
-    const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '';
-    const offset = (filters.page - 1) * filters.limit;
-    params.push(filters.limit);
-    const limitIdx = params.length;
-    params.push(offset);
-    const offsetIdx = params.length;
+    return {
+      whereClause: whereParts.length > 0 ? `WHERE ${whereParts.join(' AND ')}` : '',
+      params
+    };
+  }
 
-    const [result, activeUnsolvedQuestion] = await Promise.all([
-      db.query<CatalogSearchRow>(
+  async searchCatalog(
+    userId: string,
+    filters: LeetCodeCatalogSearchFilters
+  ): Promise<LeetCodeSearchResponseDto> {
+    const db = requirePool(this.pool);
+    if (!isUuid(userId)) {
+      const syncStatus = await this.getCatalogSyncStatus(filters.staleThresholdMs);
+      return {
+        items: [],
+        total: 0,
+        page: filters.page,
+        limit: filters.limit,
+        syncStatus,
+        activeUnsolvedQuestion: null
+      };
+    }
+
+    const { whereClause, params: filterParams } = await this.buildCatalogFilterWhere(filters);
+    const offset = (filters.page - 1) * filters.limit;
+    const userParamIdx = filterParams.length + 1;
+    const limitIdx = filterParams.length + 2;
+    const offsetIdx = filterParams.length + 3;
+    const pageParams = [...filterParams, userId, filters.limit, offset];
+
+    const [syncStatus, pageResult, countResult, activeUnsolvedQuestion] = await Promise.all([
+      this.getCatalogSyncStatus(filters.staleThresholdMs),
+      db.query<Omit<CatalogSearchRow, 'total_matches'>>(
         `SELECT
-           c.frontend_question_id,
-           c.title,
-           c.title_slug,
-           c.difficulty,
-           c.track,
-           c.topic_tags,
-           c.ac_rate,
-           c.is_paid_only,
+           page.frontend_question_id,
+           page.title,
+           page.title_slug,
+           page.difficulty,
+           page.track,
+           page.topic_tags,
+           page.ac_rate,
+           page.is_paid_only,
            q.id AS board_question_id,
            q.status AS board_status,
-           (q.daily_task_date = CURRENT_DATE) AS is_daily_task,
-           COUNT(*) OVER()::int AS total_matches
-         FROM leetcode_catalog_questions c
+           (q.daily_task_date = CURRENT_DATE) AS is_daily_task
+         FROM (
+           SELECT
+             c.frontend_question_id,
+             c.title,
+             c.title_slug,
+             c.difficulty,
+             c.track,
+             c.topic_tags,
+             c.ac_rate,
+             c.is_paid_only,
+             c.frontend_question_num
+           FROM leetcode_catalog_questions c
+           ${whereClause}
+           ORDER BY c.frontend_question_num ASC NULLS LAST,
+                    c.title ASC
+           LIMIT $${limitIdx} OFFSET $${offsetIdx}
+         ) page
          LEFT JOIN leetcode_questions q
-           ON q.user_id = $1 AND LOWER(q.title_slug) = LOWER(c.title_slug)
-         ${whereClause}
-         ORDER BY c.frontend_question_num ASC NULLS LAST,
-                  c.title ASC
-         LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
-        params
+           ON q.user_id = $${userParamIdx} AND LOWER(q.title_slug) = LOWER(page.title_slug)
+         ORDER BY page.frontend_question_num ASC NULLS LAST,
+                  page.title ASC`,
+        pageParams
+      ),
+      db.query<{ total_matches: number }>(
+        `SELECT COUNT(*)::int AS total_matches
+         FROM leetcode_catalog_questions c
+         ${whereClause}`,
+        filterParams
       ),
       this.findActiveUnsolvedQuestion(userId)
     ]);
 
-    const total = Number(result.rows[0]?.total_matches ?? 0);
-    const items: LeetCodeCatalogQuestionDto[] = result.rows.map((row) => ({
+    const total = Number(countResult.rows[0]?.total_matches ?? 0);
+    const items: LeetCodeCatalogQuestionDto[] = pageResult.rows.map((row) => ({
       frontendQuestionId: row.frontend_question_id,
       title: row.title,
       titleSlug: row.title_slug,
@@ -636,8 +665,8 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
   }
 
   async getDashboard(userId: string, staleThresholdMs: number): Promise<LeetCodeDashboardDto> {
-    const syncStatus = await this.getCatalogSyncStatus(staleThresholdMs);
     if (!isUuid(userId)) {
+      const syncStatus = await this.getCatalogSyncStatus(staleThresholdMs);
       return {
         jsSolved: { low: 0, medium: 0, high: 0, total: 0 },
         sqlSolved: { low: 0, medium: 0, high: 0, total: 0 },
@@ -648,7 +677,8 @@ export class PgLeetCodeRepository implements LeetCodeRepository {
     }
 
     const db = requirePool(this.pool);
-    const [statsRes, dailyRes] = await Promise.all([
+    const [syncStatus, statsRes, dailyRes] = await Promise.all([
+      this.getCatalogSyncStatus(staleThresholdMs),
       db.query<DashboardStatsRow>(
         `SELECT
            COUNT(*) FILTER (WHERE track = 'JS' AND status = 'SOLVED' AND difficulty = 'EASY')::int AS js_low,

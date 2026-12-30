@@ -7,6 +7,7 @@ import type { AuthSessionRepository } from '../src/domain/repositories/AuthSessi
 import type { UserRepository } from '../src/domain/repositories/UserRepository.js';
 import { PgAuthSessionRepository } from '../src/infrastructure/db/repositories/PgAuthSessionRepository.js';
 import { PgCompanyRepository } from '../src/infrastructure/db/repositories/PgCompanyRepository.js';
+import { PgHackerNewsRepository } from '../src/infrastructure/db/repositories/PgHackerNewsRepository.js';
 import { PgHrRepository } from '../src/infrastructure/db/repositories/PgHrRepository.js';
 import { PgJobApplicationRepository } from '../src/infrastructure/db/repositories/PgJobApplicationRepository.js';
 import { PgLeetCodeRepository } from '../src/infrastructure/db/repositories/PgLeetCodeRepository.js';
@@ -156,11 +157,13 @@ test('PgLeetCodeRepository caches catalog tags until sync invalidates them', asy
   });
 
   assert.equal(tagQueries, 1);
-  assert.equal(searchQueries.length, 1);
+  assert.equal(searchQueries.length, 2);
   assert.match(searchQueries[0]!.sql, /c\.topic_tags @> \$\d+::jsonb/);
   assert.match(searchQueries[0]!.sql, /ORDER BY c\.frontend_question_num ASC NULLS LAST/);
   assert.equal(searchQueries[0]!.sql.includes('REGEXP_REPLACE'), false);
+  assert.equal(searchQueries[0]!.sql.includes('OVER()'), false);
   assert.equal(searchQueries[0]!.params.includes('[{"slug":"dynamic-programming"}]'), true);
+  assert.match(searchQueries[1]!.sql, /COUNT\(\*\)::int AS total_matches/);
 
   await repo.finalizeCatalogSync(4139, '4139');
   await repo.listCatalogTags();
@@ -248,4 +251,39 @@ test('PgHrRepository and PgCompanyRepository include cross-company application H
   await new PgCompanyRepository(companyPool).findById(USER_ID, companyId);
   assert.match(companySql, /COUNT\(DISTINCT h\.id\)::int/);
   assert.match(companySql, /j\.company_id = c\.id/);
+  assert.match(companySql, /LEFT JOIN LATERAL/);
+  assert.match(hrQueries[0]!.sql, /LEFT JOIN LATERAL/);
+});
+
+test('PgHackerNewsRepository.getDigestState aggregates all counts in one scan and avoids redundant sort', async () => {
+  const capturedSql: string[] = [];
+  const pool = {
+    query: async (sql: string) => {
+      capturedSql.push(sql);
+      return { rows: [] };
+    }
+  } as unknown as Pool;
+
+  const repo = new PgHackerNewsRepository(pool);
+  await repo.getDigestState();
+  await repo.listStoriesPage({ digest: 'UNREAD' }, { page: 1, limit: 20 });
+
+  assert.equal((capturedSql[0] ?? '').match(/FROM hacker_news_stories/g)?.length, 1);
+  assert.match(capturedSql[0] ?? '', /COUNT\(\*\) FILTER \(WHERE emailed_at IS NULL\)/);
+  assert.match(capturedSql[0] ?? '', /COUNT\(\*\) FILTER \(WHERE read_at IS NULL\)/);
+  assert.equal((capturedSql[2] ?? '').includes('hn_id DESC'), false);
+});
+
+test('PgLeetCodeRepository.listCatalogTags uses HashAggregate-friendly COUNT(*)', async () => {
+  let capturedSql = '';
+  const pool = {
+    query: async (sql: string) => {
+      capturedSql = sql;
+      return { rows: [] };
+    }
+  } as unknown as Pool;
+
+  await new PgLeetCodeRepository(pool).listCatalogTags();
+  assert.match(capturedSql, /COUNT\(\*\)::int AS question_count/);
+  assert.equal(capturedSql.includes('COUNT(DISTINCT'), false);
 });
