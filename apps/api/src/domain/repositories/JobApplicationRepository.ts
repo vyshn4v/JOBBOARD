@@ -34,6 +34,11 @@ export interface CautionLookupParams {
   hrIds?: string[];
 }
 
+export interface StaleRejectionResult {
+  updatedCount: number;
+  affectedUserIds: string[];
+}
+
 export interface JobApplicationRepository {
   listByUser(userId: string, filters?: JobApplicationFilters): Promise<JobApplicationListItemDto[]>;
   listPageByUser(
@@ -72,4 +77,5 @@ export interface JobApplicationRepository {
   ): Promise<JobApplicationDetailDto | null>;
   setArchived(userId: string, jobId: string, archived: boolean): Promise<JobApplicationDetailDto | null>;
   deleteDraftById(userId: string, jobId: string): Promise<boolean>;
+  autoRejectStale(olderThanDays: number, userId?: string): Promise<StaleRejectionResult>;
 }

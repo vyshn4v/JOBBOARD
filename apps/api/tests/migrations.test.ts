@@ -305,4 +305,14 @@ test('001_initial_schema.sql defines all 9 normalized tables without SQL comment
   assert.match(separateDraftsSql, /DROP COLUMN IF EXISTS is_draft/);
   assert.match(separateDraftsSql, /job_applications_user_active_applied_idx/);
   assert.equal(forbiddenCommentPattern.test(separateDraftsSql), false);
+
+  const autoRejectIdxPath = path.resolve(
+    process.cwd(),
+    'src/infrastructure/db/migrations/022_auto_reject_stale_applications_index.sql'
+  );
+  const autoRejectIdxSql = fs.readFileSync(autoRejectIdxPath, 'utf8');
+  assert.match(autoRejectIdxSql, /job_applications_open_applied_idx/);
+  assert.match(autoRejectIdxSql, /ON job_applications \(applied_at\)/);
+  assert.match(autoRejectIdxSql, /archived_at IS NULL AND status NOT IN \('REJECTED', 'WITHDRAWN'\)/);
+  assert.equal(forbiddenCommentPattern.test(autoRejectIdxSql), false);
 });

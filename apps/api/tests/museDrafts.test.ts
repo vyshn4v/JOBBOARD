@@ -491,7 +491,8 @@ function createMuseTestHarness(museApiKey = 'muse-secret-test-key-64-bytes-long-
         externalRefs.delete(existing.externalRef.toLowerCase());
       }
       return true;
-    }
+    },
+    autoRejectStale: async () => ({ updatedCount: 0, affectedUserIds: [] })
   };
 
   const museLookup: MuseLookupRepository = {
@@ -1054,7 +1055,8 @@ test('Use cases validate UpdateDraft inputs and invalidate cache scopes', async 
     promoteDraft: async () => null,
     setCaution: async () => null,
     setArchived: async () => null,
-    deleteDraftById: async () => false
+    deleteDraftById: async () => false,
+    autoRejectStale: async () => ({ updatedCount: 0, affectedUserIds: [] })
   };
   const resumeUseCase = new CreateResumeUseCase(
     {

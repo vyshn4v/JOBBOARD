@@ -245,7 +245,8 @@ test('All list HTTP endpoints support DB-level pagination while keeping array co
     promoteDraft: async () => null,
     setCaution: async () => null,
     setArchived: async () => null,
-    deleteDraftById: async () => false
+    deleteDraftById: async () => false,
+    autoRejectStale: async () => ({ updatedCount: 0, affectedUserIds: [] })
   };
   const companies: CompanyRepository = {
     listByUser: async () => companyItems,

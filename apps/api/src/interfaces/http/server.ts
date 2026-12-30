@@ -25,6 +25,7 @@ import {
 } from '../../application/useCases/hrs/HrUseCases.js';
 import {
   AddJobApplicationNoteUseCase,
+  AutoRejectStaleApplicationsUseCase,
   CreateJobApplicationUseCase,
   DeleteDraftJobApplicationUseCase,
   FindCautiousMatchesUseCase,
@@ -143,6 +144,7 @@ import { AiSolutionClient } from '../../infrastructure/ai/AiSolutionClient.js';
 import { SmtpEmailClient } from '../../infrastructure/email/SmtpEmailClient.js';
 import { HackerNewsHtmlClient } from '../../infrastructure/hackerNews/HackerNewsHtmlClient.js';
 import { HackerNewsScheduler } from '../../infrastructure/hackerNews/HackerNewsScheduler.js';
+import { StaleApplicationScheduler } from '../../infrastructure/jobs/StaleApplicationScheduler.js';
 import { LeetCodeGraphqlClient } from '../../infrastructure/leetcode/LeetCodeGraphqlClient.js';
 import { CountryStateCityClient } from '../../infrastructure/location/CountryStateCityClient.js';
 import { AesGcmCipher } from '../../infrastructure/security/AesGcmCipher.js';
@@ -263,12 +265,13 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
       pass: env.smtpPass ?? '',
       from: env.smtpFrom ?? env.smtpUser ?? ''
     });
+  const scheduleTimeZone = env.hnDigestTimezone ?? 'Asia/Kolkata';
   const hnScheduleConfig = {
     digestEnabled: env.hnDigestEnabled ?? true,
     recipientEmail: env.hnDigestToEmail ?? env.allowedGoogleEmail,
     hour: env.hnDigestHour ?? 7,
     minute: env.hnDigestMinute ?? 0,
-    timeZone: env.hnDigestTimezone ?? 'Asia/Kolkata',
+    timeZone: scheduleTimeZone,
     syncIntervalMinutes: env.hnSyncIntervalMinutes ?? 30,
     maxSyncPages: env.hnSyncMaxPages ?? 3,
     emailLimit: env.hnDigestEmailLimit ?? 30,
@@ -340,6 +343,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     setHrArchive: new SetHrArchiveUseCase(hrs, cache)
   });
 
+  const autoRejectStaleUseCase = new AutoRejectStaleApplicationsUseCase(jobs, cache);
   const listJobsUseCase = new ListJobApplicationsUseCase(jobs, cache);
   const createJobUseCase = new CreateJobApplicationUseCase(jobs, createResume, cache);
   const updateDraftUseCase = new UpdateDraftJobApplicationUseCase(jobs, createResume, cache);
@@ -694,10 +698,16 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
     overrides.enableScheduler && pool !== null
       ? new HackerNewsScheduler(runScheduledHackerNewsDigest, runScheduledHackerNewsSync)
       : null;
+  const staleApplicationScheduler =
+    overrides.enableScheduler && pool !== null
+      ? new StaleApplicationScheduler(autoRejectStaleUseCase, { timeZone: scheduleTimeZone })
+      : null;
   scheduler?.start();
+  staleApplicationScheduler?.start();
 
   server.on('close', () => {
     scheduler?.stop();
+    staleApplicationScheduler?.stop();
     if (ownsCache) {
       void cache.close();
     }

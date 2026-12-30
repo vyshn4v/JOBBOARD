@@ -404,7 +404,8 @@ test('Job application use cases enforce status, date, company XOR, and resume ru
       } satisfies JobApplicationDetailDto;
     },
     setArchived: async () => null,
-    deleteDraftById: async () => false
+    deleteDraftById: async () => false,
+    autoRejectStale: async () => ({ updatedCount: 0, affectedUserIds: [] })
   };
 
   const resumesRepo: ResumeRepository = {

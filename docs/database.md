@@ -29,4 +29,5 @@ Every entity lives in a dedicated table scoped by `user_id` for future multi-use
 - Use `BEGIN` / `COMMIT` / `ROLLBACK` transactions when:
   - Creating a job application with inline company, website, HRs, or initial status history.
   - Updating job application status (`job_applications` + `application_status_history`).
+  - Auto-rejecting stale live applications (`applied_at < CURRENT_DATE - 60`, `archived_at IS NULL`, `status NOT IN ('REJECTED', 'WITHDRAWN')`) using `FOR UPDATE` locks and the `job_applications_open_applied_idx` partial index.
 - Avoid N+1 queries: fetch table lists using single indexed `JOIN` + `COALESCE(json_agg(...), '[]')` aggregations.

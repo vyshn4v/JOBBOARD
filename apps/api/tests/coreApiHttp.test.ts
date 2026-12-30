@@ -583,7 +583,8 @@ function createHttpPhase4Harness() {
       const existing = jobsMap.get(id);
       if (!existing?.isDraft) return false;
       return jobsMap.delete(id);
-    }
+    },
+    autoRejectStale: async () => ({ updatedCount: 0, affectedUserIds: [] })
   };
 
   const googleOAuth: GoogleOAuthPort = {

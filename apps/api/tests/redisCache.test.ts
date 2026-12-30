@@ -454,7 +454,8 @@ test('Use cases cache targeted reads under JOBBOARD keys and remove stale entrie
     promoteDraft: async () => jobDetail,
     setCaution: async () => jobDetail,
     setArchived: async () => jobDetail,
-    deleteDraftById: async () => true
+    deleteDraftById: async () => true,
+    autoRejectStale: async () => ({ updatedCount: 0, affectedUserIds: [] })
   };
   const companiesRepo = {
     listByUser: async () => { companyListCalls += 1; return [company]; },

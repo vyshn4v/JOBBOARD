@@ -24,7 +24,8 @@ import type {
   CautionLookupParams,
   CreateJobApplicationOptions,
   JobApplicationFilters,
-  JobApplicationRepository
+  JobApplicationRepository,
+  StaleRejectionResult
 } from '../../../domain/repositories/JobApplicationRepository.js';
 import {
   isUuid,
@@ -2229,5 +2230,50 @@ export class PgJobApplicationRepository implements JobApplicationRepository {
       [jobId, userId]
     );
     return (deletedDraft.rowCount ?? 0) > 0;
+  }
+
+  async autoRejectStale(olderThanDays: number, userId?: string): Promise<StaleRejectionResult> {
+    if (!Number.isInteger(olderThanDays) || olderThanDays <= 0) {
+      throw new DomainError('VALIDATION', 'olderThanDays must be a positive integer.');
+    }
+    if (userId !== undefined && !isUuid(userId)) {
+      return { updatedCount: 0, affectedUserIds: [] };
+    }
+    const db = requirePool(this.pool);
+    return withTransaction(db, async (client) => {
+      const result = await client.query<{ id: string; user_id: string }>(
+        `WITH candidates AS (
+           SELECT id, user_id, status AS from_status
+           FROM job_applications
+           WHERE status NOT IN ('REJECTED', 'WITHDRAWN')
+             AND archived_at IS NULL
+             AND applied_at < (CURRENT_DATE - $1::int)
+             AND ($2::uuid IS NULL OR user_id = $2::uuid)
+           FOR UPDATE
+         ),
+         updated AS (
+           UPDATE job_applications j
+           SET status = 'REJECTED', updated_at = NOW()
+           FROM candidates c
+           WHERE j.id = c.id
+             AND j.archived_at IS NULL
+             AND j.status = c.from_status
+             AND j.status NOT IN ('REJECTED', 'WITHDRAWN')
+           RETURNING j.id, c.user_id, c.from_status
+         ),
+         history AS (
+           INSERT INTO application_status_history (job_application_id, from_status, to_status, changed_at)
+           SELECT id, from_status, 'REJECTED', NOW()
+           FROM updated
+         )
+         SELECT id, user_id FROM updated`,
+        [olderThanDays, userId ?? null]
+      );
+      const affectedUserIds = Array.from(new Set(result.rows.map((row) => row.user_id)));
+      return {
+        updatedCount: result.rows.length,
+        affectedUserIds
+      };
+    });
   }
 }

@@ -16,7 +16,8 @@ import { DomainError } from '../../../domain/errors/DomainError.js';
 import type {
   CautionLookupParams,
   JobApplicationFilters,
-  JobApplicationRepository
+  JobApplicationRepository,
+  StaleRejectionResult
 } from '../../../domain/repositories/JobApplicationRepository.js';
 import type { CachePort } from '../../../domain/services/CachePort.js';
 import {
@@ -103,6 +104,30 @@ export interface CreateJobExecutionOptions {
 
 export interface UpdateDraftExecutionOptions {
   allowDriveVerification?: boolean;
+}
+
+export const STALE_APPLICATION_DAYS = 60;
+
+export class AutoRejectStaleApplicationsUseCase {
+  constructor(
+    private readonly jobs: JobApplicationRepository,
+    private readonly cache?: CachePort,
+    private readonly olderThanDays: number = STALE_APPLICATION_DAYS
+  ) {}
+
+  async execute(userId?: string): Promise<StaleRejectionResult> {
+    if (!Number.isInteger(this.olderThanDays) || this.olderThanDays <= 0) {
+      throw new DomainError('VALIDATION', 'olderThanDays must be a positive integer.');
+    }
+    const result = await this.jobs.autoRejectStale(this.olderThanDays, userId);
+    if (result.updatedCount > 0 && result.affectedUserIds.length > 0) {
+      const scopes = result.affectedUserIds.flatMap((affectedUserId) =>
+        jobMutationScopes(affectedUserId)
+      );
+      await invalidateCacheScopes(this.cache, scopes);
+    }
+    return result;
+  }
 }
 
 export class ListJobApplicationsUseCase {

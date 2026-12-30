@@ -36,3 +36,9 @@
 - `POST /api/muse/drafts` forces `source = 'muse'`, inserts into `job_application_drafts`, defaults `status` to `'SAVED'`, skips `application_status_history`, and rejects raw `newResume.driveFileId` without `driveUrl` for API-key callers.
 - `POST /api/jobs/:id/promote` requires a valid owned `resume_id` (returning `400 VALIDATION` if missing), atomically moves the row from `job_application_drafts` (preserving its `id`) into `job_applications` with `promoted_at = NOW()`, copies HR links to `job_application_hrs`, writes the initial `application_status_history` entry, backfills `job_application_notes` when `notes` is non-empty, and deletes the draft row.
 - `DELETE /api/jobs/:id/draft` (session auth only) permanently deletes a draft from `job_application_drafts` while preserving companies, HR contacts, and Drive resumes. Live applications in `job_applications` cannot be deleted (archive them instead).
+
+## Automatic Stale Application Rejection
+
+- Live, non-archived applications in `job_applications` whose `applied_at` is strictly more than 60 days old (`applied_at < CURRENT_DATE - 60`) and whose status is neither `REJECTED` nor `WITHDRAWN` automatically transition to `REJECTED` with a matching `application_status_history` row (`from_status` -> `'REJECTED'`).
+- `WITHDRAWN` and `REJECTED` applications remain unchanged; day 60 stays open and day 61 auto-rejects; drafts in `job_application_drafts` and archived applications are excluded.
+- Sweeps run atomically once per day between `02:00` and `04:00` local time (`HN_DIGEST_TIMEZONE`, default `Asia/Kolkata`) via `StaleApplicationScheduler`, invalidating affected users' cached workspace scopes (`jobs`, `companies`, `hrs`, `resumes`). API reads on `GET /api/jobs` do not trigger the sweep.
