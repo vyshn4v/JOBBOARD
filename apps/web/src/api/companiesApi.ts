@@ -8,9 +8,14 @@ import type {
 } from '../types/index.js';
 import { apiRequest } from './client.js';
 
+export type CompanySortOption = 'name' | 'recent' | 'apps' | 'cautious';
+
 export interface CompanyQueryParams {
   query?: string;
   archived?: boolean;
+  cautious?: boolean;
+  hasApplications?: boolean;
+  sort?: CompanySortOption;
   page?: number;
   limit?: number;
 }
@@ -19,6 +24,19 @@ function buildCompaniesQueryString(filters?: CompanyQueryParams): string {
   const params = new URLSearchParams();
   if (filters?.archived) {
     params.set('archived', 'true');
+  }
+  if (filters?.cautious === true) {
+    params.set('cautious', 'true');
+  } else if (filters?.cautious === false) {
+    params.set('cautious', 'false');
+  }
+  if (filters?.hasApplications === true) {
+    params.set('hasApplications', 'true');
+  } else if (filters?.hasApplications === false) {
+    params.set('hasApplications', 'false');
+  }
+  if (filters?.sort) {
+    params.set('sort', filters.sort);
   }
   if (filters?.query && filters.query.trim().length > 0) {
     params.set('q', filters.query.trim());

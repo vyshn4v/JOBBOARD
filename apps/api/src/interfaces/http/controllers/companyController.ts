@@ -39,6 +39,9 @@ export function createCompanyController(
       const items = await deps.listCompanies.execute(auth.userId, {
         query: ctx.url.searchParams.get('q') ?? undefined,
         archived: ctx.url.searchParams.get('archived') ?? undefined,
+        cautious: ctx.url.searchParams.get('cautious') ?? undefined,
+        hasApplications: ctx.url.searchParams.get('hasApplications') ?? undefined,
+        sort: ctx.url.searchParams.get('sort') ?? undefined,
         page: ctx.url.searchParams.get('page') ?? undefined,
         limit: ctx.url.searchParams.get('limit') ?? undefined
       });

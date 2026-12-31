@@ -191,8 +191,16 @@ fun HrFormDialog(
     var fullName by remember(editingHr) { mutableStateOf(editingHr?.fullName.orEmpty()) }
     var roleTitle by remember(editingHr) { mutableStateOf(editingHr?.roleTitle.orEmpty()) }
     var companyId by remember(editingHr, defaultCompanyId) { mutableStateOf(editingHr?.companyId ?: defaultCompanyId.orEmpty()) }
-    var email by remember(editingHr) { mutableStateOf(editingHr?.email.orEmpty()) }
-    var phone by remember(editingHr) { mutableStateOf(editingHr?.phone.orEmpty()) }
+    var emailDrafts by remember(editingHr) {
+        mutableStateOf(
+            editingHr?.resolvedEmails?.takeIf { it.isNotEmpty() } ?: listOf("")
+        )
+    }
+    var phoneDrafts by remember(editingHr) {
+        mutableStateOf(
+            editingHr?.resolvedPhones?.takeIf { it.isNotEmpty() } ?: listOf("")
+        )
+    }
     var linkedinUrl by remember(editingHr) { mutableStateOf(editingHr?.linkedinUrl.orEmpty()) }
     var notes by remember(editingHr) { mutableStateOf(editingHr?.notes.orEmpty()) }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -211,8 +219,22 @@ fun HrFormDialog(
             options = listOf("" to "Unassigned") + companies.map { it.id to it.name },
             onSelect = { companyId = it }
         )
-        StripeTextField("Email", email, { email = it }, placeholder = "recruiter@company.com")
-        StripeTextField("Phone", phone, { phone = it })
+        MultiValueEditorSection(
+            heading = "Emails",
+            itemLabel = "Email",
+            addLabel = "+ Add email",
+            placeholder = "recruiter@company.com",
+            values = emailDrafts,
+            onChange = { emailDrafts = it }
+        )
+        MultiValueEditorSection(
+            heading = "Phones",
+            itemLabel = "Phone",
+            addLabel = "+ Add phone",
+            placeholder = "+91 98765 43210",
+            values = phoneDrafts,
+            onChange = { phoneDrafts = it }
+        )
         StripeTextField("LinkedIn URL", linkedinUrl, { linkedinUrl = it }, placeholder = "https://linkedin.com/in/...")
         StripeTextField("Notes", notes, { notes = it }, singleLine = false, minLines = 2)
         Row(
@@ -233,6 +255,8 @@ fun HrFormDialog(
                         errorText = "Enter a valid LinkedIn http(s) URL."
                         return@StripePrimaryButton
                     }
+                    val cleanedEmails = emailDrafts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    val cleanedPhones = phoneDrafts.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
                     errorText = null
                     scope.launch {
                         saving = true
@@ -242,8 +266,10 @@ fun HrFormDialog(
                                     CreateHrContactInputDto(
                                         companyId = companyId.ifEmpty { null },
                                         fullName = fullName.trim(),
-                                        email = email.trim().ifEmpty { null },
-                                        phone = phone.trim().ifEmpty { null },
+                                        email = cleanedEmails.firstOrNull(),
+                                        emails = cleanedEmails,
+                                        phone = cleanedPhones.firstOrNull(),
+                                        phones = cleanedPhones,
                                         linkedinUrl = linkedinUrl.trim().ifEmpty { null },
                                         roleTitle = roleTitle.trim().ifEmpty { null },
                                         notes = notes.trim().ifEmpty { null }
@@ -255,8 +281,10 @@ fun HrFormDialog(
                                     UpdateHrContactInputDto(
                                         companyId = companyId,
                                         fullName = fullName.trim(),
-                                        email = email.trim(),
-                                        phone = phone.trim(),
+                                        email = cleanedEmails.firstOrNull() ?: "",
+                                        emails = cleanedEmails,
+                                        phone = cleanedPhones.firstOrNull() ?: "",
+                                        phones = cleanedPhones,
                                         linkedinUrl = linkedinUrl.trim(),
                                         roleTitle = roleTitle.trim(),
                                         notes = notes.trim()
@@ -278,6 +306,56 @@ fun HrFormDialog(
 }
 
 @Composable
+private fun MultiValueEditorSection(
+    heading: String,
+    itemLabel: String,
+    addLabel: String,
+    placeholder: String,
+    values: List<String>,
+    onChange: (List<String>) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(heading, style = MaterialTheme.typography.labelMedium, color = JobboardTokens.Slate)
+            StripeLinkTextButton(
+                text = addLabel,
+                onClick = { onChange(values + "") }
+            )
+        }
+        values.forEachIndexed { index, value ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                StripeTextField(
+                    label = if (values.size == 1) itemLabel else "$itemLabel ${index + 1}",
+                    value = value,
+                    onValueChange = { next ->
+                        onChange(values.toMutableList().also { it[index] = next })
+                    },
+                    placeholder = placeholder,
+                    modifier = Modifier.weight(1f)
+                )
+                if (values.size > 1) {
+                    StripeOutlineButton(
+                        text = "Remove",
+                        compact = true,
+                        onClick = {
+                            onChange(values.filterIndexed { i, _ -> i != index })
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun HrMultiSelectDialog(
     hrs: List<HrContact>,
     initialSelected: Set<String>,
@@ -292,9 +370,15 @@ fun HrMultiSelectDialog(
     val sortedFiltered = remember(hrs, searchQuery, prioritizeCompanyId) {
         val q = searchQuery.trim().lowercase()
         hrs.filter { hr ->
-            q.isEmpty() || "${hr.fullName} ${hr.roleTitle.orEmpty()} ${hr.companyName.orEmpty()} ${hr.email.orEmpty()}".lowercase().contains(q)
+            q.isEmpty() || buildList {
+                add(hr.fullName)
+                add(hr.roleTitle.orEmpty())
+                addAll(hr.allCompanies().map { it.name })
+                addAll(hr.resolvedEmails)
+                addAll(hr.resolvedPhones)
+            }.joinToString(" ").lowercase().contains(q)
         }.sortedWith(
-            compareByDescending<HrContact> { prioritizeCompanyId != null && it.companyId == prioritizeCompanyId }
+            compareByDescending<HrContact> { prioritizeCompanyId != null && it.isLinkedToCompany(prioritizeCompanyId) }
                 .thenBy { it.fullName.lowercase() }
         )
     }
@@ -321,7 +405,7 @@ fun HrMultiSelectDialog(
             } else {
                 sortedFiltered.forEach { hr ->
                     val checked = hr.id in selectedIds
-                    val isCompanyMatch = prioritizeCompanyId != null && hr.companyId == prioritizeCompanyId
+                    val isCompanyMatch = prioritizeCompanyId != null && hr.isLinkedToCompany(prioritizeCompanyId)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -344,9 +428,21 @@ fun HrMultiSelectDialog(
                             }
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(hr.fullName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = JobboardTokens.Navy)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(hr.fullName, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = JobboardTokens.Navy)
+                                if (hr.cautiousApplicationCount > 0) {
+                                    CautionBadge(count = hr.cautiousApplicationCount)
+                                }
+                            }
                             Text(
-                                text = listOfNotNull(hr.roleTitle, hr.companyName, hr.email).joinToString(" • ").ifEmpty { "HR Contact" },
+                                text = listOfNotNull(
+                                    hr.roleTitle,
+                                    hr.allCompanies().joinToString(", ") { it.name }.ifEmpty { null },
+                                    hr.resolvedEmails.firstOrNull()
+                                ).joinToString(" • ").ifEmpty { "HR Contact" },
                                 fontSize = 12.sp,
                                 color = JobboardTokens.Muted
                             )

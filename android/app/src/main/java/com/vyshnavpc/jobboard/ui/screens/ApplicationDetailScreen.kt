@@ -64,6 +64,9 @@ fun ApplicationDetailScreen(
     var showCreateHr by remember { mutableStateOf(false) }
     var showAddWebsite by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
+    var showCautionDialog by remember { mutableStateOf(false) }
+    var showRemoveCautionConfirm by remember { mutableStateOf(false) }
+    var updatingCaution by remember { mutableStateOf(false) }
     var showLocationPicker by remember { mutableStateOf(false) }
     var updatingArchive by remember { mutableStateOf(false) }
 
@@ -179,8 +182,23 @@ fun ApplicationDetailScreen(
                     }
                 }
             }
-            StripeCard {
+            StripeCard(
+                backgroundColor = if (!current.cautionedAt.isNullOrBlank()) JobboardTokens.WarningSoft else JobboardTokens.Bg,
+                borderColor = if (!current.cautionedAt.isNullOrBlank()) JobboardTokens.WarningBorder else JobboardTokens.Border
+            ) {
                 Text(current.jobTitle, style = MaterialTheme.typography.headlineSmall)
+                if (!current.cautionedAt.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    CautionBadge()
+                    if (!current.cautionReason.isNullOrBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = current.cautionReason,
+                            color = JobboardTokens.WarningStrong,
+                            fontSize = 12.5.sp
+                        )
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = buildString {
@@ -189,6 +207,29 @@ fun ApplicationDetailScreen(
                     },
                     style = MaterialTheme.typography.bodySmall
                 )
+                if (!current.isDraft) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (current.cautionedAt.isNullOrBlank()) {
+                            StripeOutlineButton(
+                                text = "Flag as cautious",
+                                onClick = { showCautionDialog = true },
+                                compact = true
+                            )
+                        } else {
+                            StripeOutlineButton(
+                                text = "Edit caution",
+                                onClick = { showCautionDialog = true },
+                                compact = true
+                            )
+                            StripeLinkTextButton(
+                                text = "Remove caution",
+                                color = JobboardTokens.Danger,
+                                onClick = { showRemoveCautionConfirm = true }
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Text(
                     text = "Status",
@@ -392,7 +433,14 @@ fun ApplicationDetailScreen(
                 DetailGridCard {
                     DetailGridRow(
                         leftLabel = "Company",
-                        leftContent = { GridValueText(current.company.name, emphasize = true) },
+                        leftContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                GridValueText(current.company.name, emphasize = true)
+                                if (current.company.cautiousApplicationCount > 0) {
+                                    CautionBadge(count = current.company.cautiousApplicationCount)
+                                }
+                            }
+                        },
                         rightLabel = "Industry",
                         rightContent = { GridValueText(current.company.industry ?: "—") }
                     )
@@ -443,43 +491,44 @@ fun ApplicationDetailScreen(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         current.hrContacts.forEach { hr ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(JobboardTokens.SurfaceTint)
-                                    .border(1.dp, JobboardTokens.Border, JobboardTokens.SharpShape)
-                                    .padding(10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    StripeLinkTextButton(hr.fullName, onClick = { onOpenHr(hr.id) })
-                                    Text(
-                                        text = "${hr.roleTitle ?: "HR Contact"} • ${hr.email ?: "No email"}",
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                                StripeLinkTextButton(
-                                    text = "Remove",
-                                    color = JobboardTokens.Danger,
-                                    onClick = {
-                                        val remaining = current.hrContacts.filter { it.id != hr.id }.map { it.id }
-                                        scope.launch {
-                                            try {
-                                                val updated = container.workspaceRepository.updateJob(
-                                                    current.id,
-                                                    UpdateJobApplicationInputDto(hrContactIds = remaining)
-                                                )
-                                                detail = updated
-                                                onRefreshShared()
-                                                onNotify("Removed ${hr.fullName}.", false)
-                                            } catch (ex: Exception) {
-                                                onNotify(ex.message ?: "Unable to remove HR.", true)
+                            val emails = hr.resolvedEmails
+                            val phones = hr.resolvedPhones
+                            StripeRecordCard(
+                                title = hr.fullName,
+                                subtitle = hr.roleTitle ?: "HR Contact",
+                                isCautious = hr.cautiousApplicationCount > 0,
+                                onClick = { onOpenHr(hr.id) },
+                                badge = if (hr.cautiousApplicationCount > 0) {
+                                    { CautionBadge(count = hr.cautiousApplicationCount) }
+                                } else null,
+                                metaLines = buildList {
+                                    if (emails.isNotEmpty()) add("Email: ${emails.joinToString(", ")}")
+                                    if (phones.isNotEmpty()) add("Phone: ${phones.joinToString(", ")}")
+                                },
+                                actions = {
+                                    RecordActionLink("Details ›", color = JobboardTokens.Navy, onClick = { onOpenHr(hr.id) })
+                                    RecordActionLink(
+                                        text = "Remove",
+                                        color = JobboardTokens.Danger,
+                                        onClick = {
+                                            val remaining = current.hrContacts.filter { it.id != hr.id }.map { it.id }
+                                            scope.launch {
+                                                try {
+                                                    val updated = container.workspaceRepository.updateJob(
+                                                        current.id,
+                                                        UpdateJobApplicationInputDto(hrContactIds = remaining)
+                                                    )
+                                                    detail = updated
+                                                    onRefreshShared()
+                                                    onNotify("Removed ${hr.fullName}.", false)
+                                                } catch (ex: Exception) {
+                                                    onNotify(ex.message ?: "Unable to remove HR.", true)
+                                                }
                                             }
                                         }
-                                    }
-                                )
-                            }
+                                    )
+                                }
+                            )
                         }
                     }
                 }
@@ -728,6 +777,59 @@ fun ApplicationDetailScreen(
             onSelect = {
                 editLocation = it
                 showLocationPicker = false
+            }
+        )
+    }
+
+    if (showCautionDialog && current != null) {
+        CautionReasonDialog(
+            title = if (current.cautionedAt.isNullOrBlank()) "Flag application as cautious" else "Update caution reason",
+            initialReason = current.cautionReason.orEmpty(),
+            busy = updatingCaution,
+            onDismiss = { showCautionDialog = false },
+            onConfirm = { reason ->
+                scope.launch {
+                    updatingCaution = true
+                    try {
+                        val updated = container.workspaceRepository.setJobCaution(current.id, true, reason)
+                        detail = updated
+                        syncDrafts(updated)
+                        showCautionDialog = false
+                        onRefreshShared()
+                        onNotify("Saved caution flag for ${updated.jobTitle}.", false)
+                    } catch (ex: Exception) {
+                        onNotify(ex.message ?: "Unable to save caution flag.", true)
+                    } finally {
+                        updatingCaution = false
+                    }
+                }
+            }
+        )
+    }
+
+    if (showRemoveCautionConfirm && current != null) {
+        ConfirmActionDialog(
+            title = "Remove caution flag?",
+            description = "Clear the caution flag and reason from ${current.jobTitle}?",
+            confirmLabel = "Remove caution",
+            busy = updatingCaution,
+            onDismiss = { showRemoveCautionConfirm = false },
+            onConfirm = {
+                scope.launch {
+                    updatingCaution = true
+                    try {
+                        val updated = container.workspaceRepository.setJobCaution(current.id, false, null)
+                        detail = updated
+                        syncDrafts(updated)
+                        showRemoveCautionConfirm = false
+                        onRefreshShared()
+                        onNotify("Removed caution flag from ${updated.jobTitle}.", false)
+                    } catch (ex: Exception) {
+                        onNotify(ex.message ?: "Unable to remove caution flag.", true)
+                    } finally {
+                        updatingCaution = false
+                    }
+                }
             }
         )
     }

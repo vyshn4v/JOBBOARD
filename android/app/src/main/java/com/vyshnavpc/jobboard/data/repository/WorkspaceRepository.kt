@@ -23,11 +23,14 @@ class WorkspaceRepository(private val apiClient: ApiClient) {
         query: String = "",
         sort: String = "recent",
         archived: Boolean = false,
-        draft: Boolean = false
+        draft: Boolean = false,
+        cautious: Boolean? = null
     ): List<JobApplicationListItem> {
         val params = buildList {
             if (draft) add("draft=true")
             if (archived) add("archived=true")
+            if (cautious == true) add("cautious=true")
+            if (cautious == false) add("cautious=false")
             if (status != "ALL" && status.isNotBlank()) add("status=${encode(status)}")
             if (companyId != "ALL" && companyId.isNotBlank()) add("companyId=${encode(companyId)}")
             if (query.isNotBlank()) add("q=${encode(query.trim())}")
@@ -37,6 +40,36 @@ class WorkspaceRepository(private val apiClient: ApiClient) {
         return apiClient.get("/api/jobs$suffix", ListSerializer(JobApplicationListItemDto.serializer()))
             .map { it.toDomain() }
     }
+
+    suspend fun fetchCautiousMatches(
+        companyId: String? = null,
+        companyName: String? = null,
+        hrIds: List<String> = emptyList()
+    ): List<CautiousApplicationMatch> {
+        val params = buildList {
+            if (!companyId.isNullOrBlank()) add("companyId=${encode(companyId)}")
+            if (!companyName.isNullOrBlank()) add("companyName=${encode(companyName.trim())}")
+            val cleanedHrIds = hrIds.filter { it.isNotBlank() }.distinct()
+            if (cleanedHrIds.isNotEmpty()) add("hrIds=${encode(cleanedHrIds.joinToString(","))}")
+        }
+        if (params.isEmpty()) return emptyList()
+        return apiClient.get(
+            "/api/jobs/cautions?${params.joinToString("&")}",
+            ListSerializer(CautiousApplicationMatchDto.serializer())
+        ).map { it.toDomain() }
+    }
+
+    suspend fun setJobCaution(
+        jobId: String,
+        cautious: Boolean,
+        reason: String? = null
+    ): JobApplicationDetail =
+        apiClient.patch(
+            "/api/jobs/${encode(jobId)}/caution",
+            UpdateJobCautionInputDto(cautious, reason),
+            UpdateJobCautionInputDto.serializer(),
+            JobApplicationDetailDto.serializer()
+        ).toDomain()
 
     suspend fun fetchJobDetail(jobId: String): JobApplicationDetail =
         apiClient.get("/api/jobs/${encode(jobId)}", JobApplicationDetailDto.serializer()).toDomain()
@@ -106,9 +139,20 @@ class WorkspaceRepository(private val apiClient: ApiClient) {
     suspend fun deleteDraft(draftId: String): Boolean =
         apiClient.delete("/api/jobs/${encode(draftId)}/draft", OkDto.serializer()).ok
 
-    suspend fun fetchCompanies(query: String = "", archived: Boolean = false): List<Company> {
+    suspend fun fetchCompanies(
+        query: String = "",
+        archived: Boolean = false,
+        cautious: Boolean? = null,
+        hasApplications: Boolean? = null,
+        sort: String = "name"
+    ): List<Company> {
         val params = buildList {
             if (archived) add("archived=true")
+            if (cautious == true) add("cautious=true")
+            if (cautious == false) add("cautious=false")
+            if (hasApplications == true) add("hasApplications=true")
+            if (hasApplications == false) add("hasApplications=false")
+            if (sort.isNotBlank() && sort != "name") add("sort=${encode(sort)}")
             if (query.isNotBlank()) add("q=${encode(query.trim())}")
         }
         val suffix = if (params.isEmpty()) "" else "?${params.joinToString("&")}"

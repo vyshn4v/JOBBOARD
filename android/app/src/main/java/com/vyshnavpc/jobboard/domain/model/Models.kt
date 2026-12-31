@@ -81,6 +81,25 @@ enum class JobSortOption(val apiValue: String, val label: String) {
     STATUS("status", "Status")
 }
 
+enum class CompanyCautionFilter(val apiValue: String, val label: String) {
+    ALL("ALL", "Caution: All"),
+    CAUTIOUS("CAUTIOUS", "Caution: Flagged only"),
+    CLEAR("CLEAR", "Caution: Not flagged")
+}
+
+enum class CompanyApplicationsFilter(val apiValue: String, val label: String) {
+    ALL("ALL", "Applications: All"),
+    WITH_APPS("WITH_APPS", "Applications: Has apps"),
+    NO_APPS("NO_APPS", "Applications: No apps")
+}
+
+enum class CompanySortOption(val apiValue: String, val label: String) {
+    NAME("name", "Company name"),
+    RECENT("recent", "Most recent"),
+    APPS("apps", "Most applications"),
+    CAUTIOUS("cautious", "Most cautious")
+}
+
 enum class UsefulLinkSort(val apiValue: String, val label: String) {
     RECENT("recent", "Newest added"),
     OLDEST("oldest", "Oldest added"),
@@ -93,16 +112,47 @@ enum class UsefulLinkReadFilter(val apiValue: String, val label: String) {
     READ("READ", "Read")
 }
 
-enum class HackerNewsDigestFilter(val label: String) {
-    ALL("All"),
-    NEW("New"),
-    EMAILED("Emailed")
+enum class HackerNewsDigestFilter(val apiValue: String, val label: String) {
+    ALL("ALL", "All"),
+    UNREAD("UNREAD", "Unread"),
+    READ("READ", "Read"),
+    NEW("NEW", "New"),
+    EMAILED("EMAILED", "Emailed")
 }
 
-enum class HackerNewsSortOption(val label: String) {
-    RANK("Newest order"),
-    POINTS("Most points"),
-    COMMENTS("Most comments")
+enum class HackerNewsSortOption(val apiValue: String, val label: String) {
+    RANK("rank", "Newest order"),
+    POINTS("points", "Most points"),
+    COMMENTS("comments", "Most comments")
+}
+
+enum class InterviewDifficulty(val apiValue: String, val label: String) {
+    EASY("EASY", "Easy"),
+    MEDIUM("MEDIUM", "Medium"),
+    HARD("HARD", "Hard");
+
+    companion object {
+        fun fromApi(value: String?): InterviewDifficulty? =
+            entries.firstOrNull { it.apiValue.equals(value, ignoreCase = true) }
+    }
+}
+
+enum class InterviewSolutionFilter(val apiValue: String, val label: String) {
+    ALL("ALL", "Solution: All"),
+    HAS_SOLUTION("HAS_SOLUTION", "Has solution"),
+    NEEDS_SOLUTION("NEEDS_SOLUTION", "Needs solution")
+}
+
+enum class InterviewBankSort(val apiValue: String, val label: String) {
+    RECENT("recent", "Most recent"),
+    OLDEST("oldest", "Oldest"),
+    TITLE("title", "Title A–Z"),
+    SOLVED("solved", "Solved first")
+}
+
+enum class InterviewTagMatchMode(val apiValue: String, val label: String) {
+    ANY("any", "Match any tag"),
+    ALL("all", "Match all tags")
 }
 
 @Immutable
@@ -149,7 +199,8 @@ data class Company(
     val applicationCount: Int,
     val archivedAt: String?,
     val createdAt: String,
-    val updatedAt: String
+    val updatedAt: String,
+    val cautiousApplicationCount: Int = 0
 )
 
 @Immutable
@@ -158,6 +209,27 @@ data class HrSummary(
     val fullName: String,
     val roleTitle: String?,
     val email: String?
+)
+
+@Immutable
+data class HrCompanyLink(
+    val id: String,
+    val name: String,
+    val applicationCount: Int = 0,
+    val cautiousApplicationCount: Int = 0
+)
+
+@Immutable
+data class HrLinkedApplication(
+    val id: String,
+    val jobTitle: String,
+    val companyId: String,
+    val companyName: String,
+    val status: ApplicationStatus,
+    val appliedAt: String,
+    val cautionedAt: String? = null,
+    val cautionReason: String? = null,
+    val archivedAt: String? = null
 )
 
 @Immutable
@@ -174,8 +246,35 @@ data class HrContact(
     val applicationCount: Int,
     val archivedAt: String?,
     val createdAt: String,
-    val updatedAt: String
-)
+    val updatedAt: String,
+    val emails: List<String> = emptyList(),
+    val phones: List<String> = emptyList(),
+    val cautiousApplicationCount: Int = 0,
+    val linkedCompanies: List<HrCompanyLink> = emptyList(),
+    val linkedApplications: List<HrLinkedApplication> = emptyList()
+) {
+    val resolvedEmails: List<String>
+        get() = if (emails.isNotEmpty()) emails else listOfNotNull(email?.takeIf { it.isNotBlank() })
+
+    val resolvedPhones: List<String>
+        get() = if (phones.isNotEmpty()) phones else listOfNotNull(phone?.takeIf { it.isNotBlank() })
+
+    fun allCompanies(): List<HrCompanyLink> {
+        val byId = linkedMapOf<String, HrCompanyLink>()
+        if (!companyId.isNullOrBlank() && !companyName.isNullOrBlank()) {
+            byId[companyId] = HrCompanyLink(companyId, companyName, 0, 0)
+        }
+        linkedCompanies.forEach { link ->
+            byId[link.id] = link
+        }
+        return byId.values.toList()
+    }
+
+    fun isLinkedToCompany(targetCompanyId: String): Boolean {
+        if (targetCompanyId.isBlank()) return false
+        return companyId == targetCompanyId || linkedCompanies.any { it.id == targetCompanyId }
+    }
+}
 
 @Immutable
 data class Resume(
@@ -240,7 +339,9 @@ data class JobApplicationListItem(
     val promotedAt: String? = null,
     val archivedAt: String?,
     val createdAt: String,
-    val updatedAt: String
+    val updatedAt: String,
+    val cautionedAt: String? = null,
+    val cautionReason: String? = null
 )
 
 @Immutable
@@ -250,7 +351,8 @@ data class JobCompanyDetail(
     val industry: String?,
     val location: String?,
     val notes: String?,
-    val websites: List<CompanyWebsite>
+    val websites: List<CompanyWebsite>,
+    val cautiousApplicationCount: Int = 0
 )
 
 @Immutable
@@ -276,7 +378,25 @@ data class JobApplicationDetail(
     val promotedAt: String? = null,
     val archivedAt: String?,
     val createdAt: String,
-    val updatedAt: String
+    val updatedAt: String,
+    val cautionedAt: String? = null,
+    val cautionReason: String? = null
+)
+
+@Immutable
+data class CautiousApplicationMatch(
+    val id: String,
+    val jobTitle: String,
+    val companyId: String,
+    val companyName: String,
+    val status: ApplicationStatus,
+    val appliedAt: String,
+    val cautionedAt: String,
+    val cautionReason: String?,
+    val archivedAt: String?,
+    val matchedCompany: Boolean,
+    val matchedHrIds: List<String>,
+    val hrContacts: List<HrSummary>
 )
 
 @Immutable
@@ -426,7 +546,9 @@ data class HackerNewsStory(
     val isNew: Boolean,
     val firstSeenAt: String,
     val lastSeenAt: String,
-    val emailedAt: String?
+    val emailedAt: String?,
+    val isRead: Boolean = false,
+    val readAt: String? = null
 )
 
 @Immutable
@@ -440,13 +562,79 @@ data class HackerNewsDigestStatus(
     val lastEmailedAt: String?,
     val newCount: Int,
     val totalTracked: Int,
-    val lastRunError: String?
+    val lastRunError: String?,
+    val unreadCount: Int = 0,
+    val lastSyncError: String? = null
 )
 
 @Immutable
 data class HackerNewsFeedResponse(
     val stories: List<HackerNewsStory>,
+    val status: HackerNewsDigestStatus,
+    val total: Int = stories.size,
+    val page: Int = 1,
+    val limit: Int = 20,
+    val totalPages: Int = 1
+)
+
+@Immutable
+data class HackerNewsReadUpdateResult(
+    val updatedCount: Int,
     val status: HackerNewsDigestStatus
+)
+
+@Immutable
+data class InterviewTag(
+    val slug: String,
+    val label: String
+)
+
+@Immutable
+data class InterviewTagOption(
+    val slug: String,
+    val label: String,
+    val questionCount: Int
+)
+
+@Immutable
+data class InterviewAiStatus(
+    val available: Boolean,
+    val provider: String,
+    val model: String?,
+    val availableModels: List<String>,
+    val message: String
+)
+
+@Immutable
+data class InterviewQuestion(
+    val id: String,
+    val title: String,
+    val promptDetails: String?,
+    val difficulty: InterviewDifficulty?,
+    val tags: List<InterviewTag>,
+    val solutionMarkdown: String?,
+    val solutionProvider: String?,
+    val solutionModel: String?,
+    val solutionGeneratedAt: String?,
+    val createdAt: String,
+    val updatedAt: String
+) {
+    val hasSolution: Boolean
+        get() = !solutionMarkdown.isNullOrBlank()
+}
+
+@Immutable
+data class InterviewQuestionListResponse(
+    val items: List<InterviewQuestion>,
+    val totalCount: Int,
+    val solvedCount: Int,
+    val tags: List<InterviewTagOption>
+)
+
+@Immutable
+data class GenerateInterviewSolutionResult(
+    val cached: Boolean,
+    val question: InterviewQuestion
 )
 
 @Immutable

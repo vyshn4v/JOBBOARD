@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchCompaniesPage } from '../api/companiesApi.js';
+import { fetchCompaniesPage, type CompanySortOption } from '../api/companiesApi.js';
 import { CautionBadge } from '../components/common/CautionBadge.js';
 import { DataTable, type DataTableColumn } from '../components/common/DataTable.js';
 import {
@@ -36,6 +36,9 @@ export function CompaniesPage({
   onNotify
 }: CompaniesPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [cautionFilter, setCautionFilter] = useState<'ALL' | 'CAUTIOUS' | 'CLEAR'>('ALL');
+  const [applicationsFilter, setApplicationsFilter] = useState<'ALL' | 'WITH_APPS' | 'NO_APPS'>('ALL');
+  const [sortBy, setSortBy] = useState<CompanySortOption>('name');
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(10);
   const [items, setItems] = useState<CompanyDto[]>([]);
@@ -53,6 +56,17 @@ export function CompaniesPage({
         const res = await fetchCompaniesPage(
           {
             query: searchQuery,
+            ...(cautionFilter === 'CAUTIOUS'
+              ? { cautious: true }
+              : cautionFilter === 'CLEAR'
+                ? { cautious: false }
+                : {}),
+            ...(applicationsFilter === 'WITH_APPS'
+              ? { hasApplications: true }
+              : applicationsFilter === 'NO_APPS'
+                ? { hasApplications: false }
+                : {}),
+            sort: sortBy,
             page,
             limit
           },
@@ -76,8 +90,22 @@ export function CompaniesPage({
         }
       }
     },
-    [searchQuery, page, limit]
+    [searchQuery, cautionFilter, applicationsFilter, sortBy, page, limit]
   );
+
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 ||
+    cautionFilter !== 'ALL' ||
+    applicationsFilter !== 'ALL' ||
+    sortBy !== 'name';
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setCautionFilter('ALL');
+    setApplicationsFilter('ALL');
+    setSortBy('name');
+    setPage(1);
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -151,14 +179,72 @@ export function CompaniesPage({
                     }}
                   />
                 </div>
-                {searchQuery.trim().length > 0 ? (
+              </div>
+
+              <div className="rail-section">
+                <span className="rail-heading">Filter by</span>
+                <div className="rail-controls">
+                  <label className="sr-only-label" htmlFor="companies-caution-filter">
+                    Caution flag
+                  </label>
+                  <select
+                    id="companies-caution-filter"
+                    name="cautious"
+                    className="stripe-select"
+                    value={cautionFilter}
+                    onChange={(e) => {
+                      setCautionFilter(e.target.value as 'ALL' | 'CAUTIOUS' | 'CLEAR');
+                      setPage(1);
+                    }}
+                  >
+                    <option value="ALL">Caution: All</option>
+                    <option value="CAUTIOUS">Caution: Flagged only</option>
+                    <option value="CLEAR">Caution: Not flagged</option>
+                  </select>
+
+                  <label className="sr-only-label" htmlFor="companies-applications-filter">
+                    Applications
+                  </label>
+                  <select
+                    id="companies-applications-filter"
+                    name="hasApplications"
+                    className="stripe-select"
+                    value={applicationsFilter}
+                    onChange={(e) => {
+                      setApplicationsFilter(e.target.value as 'ALL' | 'WITH_APPS' | 'NO_APPS');
+                      setPage(1);
+                    }}
+                  >
+                    <option value="ALL">Applications: All</option>
+                    <option value="WITH_APPS">Applications: Has apps</option>
+                    <option value="NO_APPS">Applications: No apps</option>
+                  </select>
+
+                  <label className="sr-only-label" htmlFor="companies-sort-select">
+                    Sort by
+                  </label>
+                  <select
+                    id="companies-sort-select"
+                    name="sort"
+                    className="stripe-select"
+                    value={sortBy}
+                    onChange={(e) => {
+                      setSortBy(e.target.value as CompanySortOption);
+                      setPage(1);
+                    }}
+                  >
+                    <option value="name">Sort: Company name</option>
+                    <option value="recent">Sort: Most recent</option>
+                    <option value="apps">Sort: Most applications</option>
+                    <option value="cautious">Sort: Most cautious</option>
+                  </select>
+                </div>
+
+                {hasActiveFilters ? (
                   <button
                     type="button"
                     className="btn-link reset-link"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setPage(1);
-                    }}
+                    onClick={handleResetFilters}
                   >
                     Reset filters
                   </button>
@@ -200,7 +286,7 @@ export function CompaniesPage({
             {!loading && items.length === 0 ? (
               <tr>
                 <td colSpan={7} className="empty-cell">
-                  No companies found.
+                  No companies match the current filters.
                 </td>
               </tr>
             ) : (

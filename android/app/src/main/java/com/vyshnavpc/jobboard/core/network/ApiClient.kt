@@ -76,6 +76,12 @@ class ApiClient(
         .cache(null)
         .build()
 
+    private val longJsonClient: OkHttpClient = client.newBuilder()
+        .readTimeout(90, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .cache(null)
+        .build()
+
     private fun buildUrl(pathAndQuery: String): String {
         val base = UrlValidator.normalizeBaseUrl(baseUrlProvider())
         val suffix = if (pathAndQuery.startsWith("/")) pathAndQuery else "/$pathAndQuery"
@@ -117,7 +123,8 @@ class ApiClient(
         body: B,
         serializer: SerializationStrategy<B>,
         deserializer: DeserializationStrategy<T>,
-        includeAuth: Boolean = true
+        includeAuth: Boolean = true,
+        longTimeout: Boolean = false
     ): T {
         val payload = json.encodeToString(serializer, body)
         val request = Request.Builder()
@@ -125,7 +132,12 @@ class ApiClient(
             .post(payload.toRequestBody(jsonMediaType))
             .applyAuth(includeAuth)
             .build()
-        return executeJson(request, deserializer, notifyUnauthorized = includeAuth)
+        return executeJson(
+            request,
+            deserializer,
+            notifyUnauthorized = includeAuth,
+            httpClient = if (longTimeout) longJsonClient else client
+        )
     }
 
     suspend fun <T> postEmpty(
@@ -236,9 +248,10 @@ class ApiClient(
     private suspend fun <T> executeJson(
         request: Request,
         deserializer: DeserializationStrategy<T>,
-        notifyUnauthorized: Boolean
+        notifyUnauthorized: Boolean,
+        httpClient: OkHttpClient = client
     ): T {
-        val response = client.newCall(request).awaitResponse()
+        val response = httpClient.newCall(request).awaitResponse()
         return withContext(Dispatchers.IO) {
             response.use { res ->
                 if (!res.isSuccessful) {

@@ -32,3 +32,8 @@
 ## Prototype Parity
 
 - Match the exact Stripe architectural grid, color palette, `4px` sharp corners, left filter rail, table design, multi-HR selection/creation pattern, resume select/upload/URL switcher, and View Details status updater defined in `prototype/`.
+
+## Mobile Parity & APK Download Attachment
+
+- Every web UI change MUST be mirrored in the Android app under `android/` using matching tokens, labels, filter options, and API contracts.
+- Whenever Android UI code changes, rebuild the installable APK (`cd android && .\gradlew.bat assembleDebug`), replace `apps/web/public/downloads/jobboard.apk` with `android/app/build/outputs/apk/debug/app-debug.apk`, and run `npm run build` so `/downloads/jobboard.apk` in the web UI account menu always serves the latest build.

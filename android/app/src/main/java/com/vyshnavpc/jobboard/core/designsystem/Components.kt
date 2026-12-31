@@ -355,6 +355,39 @@ fun DigestBadge(isNew: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
+fun CautionBadge(
+    count: Int? = null,
+    label: String? = null,
+    modifier: Modifier = Modifier
+) {
+    val text = label ?: if (count != null && count > 1) "Cautious ($count)" else "Cautious"
+    Row(
+        modifier = modifier
+            .clip(JobboardTokens.SharpShape)
+            .background(JobboardTokens.WarningSoft)
+            .border(1.dp, JobboardTokens.WarningBorder, JobboardTokens.SharpShape)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = AppIcons.Warning,
+            contentDescription = null,
+            tint = JobboardTokens.WarningStrong,
+            modifier = Modifier.size(12.dp)
+        )
+        Text(
+            text = text,
+            color = JobboardTokens.WarningStrong,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = TextStyle(fontFeatureSettings = JobboardTokens.TabularStyle),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
 fun StripeTagChip(
     label: String,
     modifier: Modifier = Modifier,
@@ -1029,5 +1062,308 @@ fun ToastBar(notice: ToastNotice?, modifier: Modifier = Modifier, onDismiss: () 
         IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
             Icon(AppIcons.Close, contentDescription = "Dismiss", tint = Color.White, modifier = Modifier.size(14.dp))
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun StripeRecordCard(
+    title: String,
+    subtitle: String,
+    onClick: (() -> Unit)? = null,
+    isCautious: Boolean = false,
+    badge: (@Composable () -> Unit)? = null,
+    headerExtra: (@Composable ColumnScope.() -> Unit)? = null,
+    metaLines: List<String> = emptyList(),
+    bodyExtra: (@Composable ColumnScope.() -> Unit)? = null,
+    actions: (@Composable FlowRowScope.() -> Unit)? = null
+) {
+    val borderColor = if (isCautious) JobboardTokens.WarningBorder else JobboardTokens.Border
+    val headerBg = if (isCautious) JobboardTokens.WarningSoft else JobboardTokens.SurfaceTint
+    val hasFooter = metaLines.isNotEmpty() || bodyExtra != null || actions != null
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, borderColor, JobboardTokens.SharpShape)
+            .background(JobboardTokens.Bg)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(headerBg)
+                .padding(horizontal = 11.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = JobboardTokens.Indigo,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = TextStyle(
+                            color = JobboardTokens.Slate,
+                            fontSize = 11.5.sp,
+                            fontFeatureSettings = JobboardTokens.TabularStyle
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (headerExtra != null) {
+                    Spacer(Modifier.height(2.dp))
+                    headerExtra()
+                }
+            }
+            if (badge != null) {
+                Spacer(Modifier.width(8.dp))
+                badge()
+            }
+        }
+        if (hasFooter) {
+            HorizontalDivider(color = if (isCautious) JobboardTokens.WarningBorder else JobboardTokens.Border)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                metaLines.forEach { line ->
+                    Text(
+                        text = line,
+                        style = TextStyle(
+                            color = JobboardTokens.Muted,
+                            fontSize = 11.5.sp,
+                            fontFeatureSettings = JobboardTokens.TabularStyle
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (bodyExtra != null) {
+                    bodyExtra()
+                }
+                if (actions != null) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        content = actions
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun RecordActionLink(
+    text: String,
+    color: Color = JobboardTokens.Indigo,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Text(
+        text = text,
+        color = if (enabled) color else JobboardTokens.Muted,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 2.dp)
+    )
+}
+
+@Composable
+fun CautionMatchesBanner(
+    heading: String,
+    description: String,
+    matches: List<CautiousApplicationMatch>,
+    highlightMatchedHrs: Boolean = true,
+    onOpenJob: ((String) -> Unit)? = null
+) {
+    if (matches.isEmpty()) return
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(JobboardTokens.WarningSoft)
+            .border(1.dp, JobboardTokens.WarningBorder, JobboardTokens.SharpShape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = AppIcons.Warning,
+                contentDescription = null,
+                tint = JobboardTokens.WarningStrong,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = heading,
+                color = JobboardTokens.WarningStrong,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Text(
+            text = description,
+            color = JobboardTokens.Slate,
+            fontSize = 12.sp
+        )
+        matches.forEach { match ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(JobboardTokens.Bg)
+                    .border(1.dp, JobboardTokens.WarningBorder, JobboardTokens.SharpShape)
+                    .then(
+                        if (onOpenJob != null) Modifier.clickable { onOpenJob(match.id) } else Modifier
+                    )
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${match.jobTitle} • ${match.companyName}",
+                        color = JobboardTokens.WarningStrong,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatusBadge(match.status)
+                }
+                val matchedHrNames = if (highlightMatchedHrs) {
+                    match.hrContacts
+                        .filter { match.matchedHrIds.contains(it.id) }
+                        .joinToString(", ") { it.fullName }
+                } else {
+                    ""
+                }
+                Text(
+                    text = buildString {
+                        append("Applied ${match.appliedAt} • Flagged ${match.cautionedAt.take(10)}")
+                        if (match.archivedAt != null) append(" • Archived")
+                        if (matchedHrNames.isNotEmpty()) append(" • HR: $matchedHrNames")
+                    },
+                    style = TextStyle(
+                        color = JobboardTokens.Muted,
+                        fontSize = 11.sp,
+                        fontFeatureSettings = JobboardTokens.TabularStyle
+                    )
+                )
+                if (!match.cautionReason.isNullOrBlank()) {
+                    Text(
+                        text = match.cautionReason,
+                        color = JobboardTokens.Navy,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CautionReasonDialog(
+    title: String,
+    initialReason: String,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String?) -> Unit
+) {
+    var reason by remember(initialReason) { mutableStateOf(initialReason) }
+    StripeModalDialog(title = title, onDismiss = { if (!busy) onDismiss() }) {
+        Text(
+            text = "Flagging this application will warn you whenever you log another role with the same company or HR contact.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        StripeTextField(
+            label = "Caution reason (optional)",
+            value = reason,
+            onValueChange = { if (it.length <= 1000) reason = it },
+            placeholder = "e.g., Ghosted after final round, bait-and-switch salary",
+            singleLine = false,
+            minLines = 3
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StripeOutlineButton(
+                text = "Cancel",
+                onClick = onDismiss,
+                enabled = !busy,
+                modifier = Modifier.weight(1f)
+            )
+            StripePrimaryButton(
+                text = if (busy) "Saving..." else "Save caution",
+                onClick = { onConfirm(reason.trim().ifEmpty { null }) },
+                busy = busy,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+fun PaginationControlsRow(
+    page: Int,
+    totalPages: Int,
+    loading: Boolean,
+    onPageChange: (Int) -> Unit
+) {
+    if (totalPages <= 1) return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, JobboardTokens.Border, JobboardTokens.SharpShape)
+            .background(JobboardTokens.SurfaceTint)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        StripeOutlineButton(
+            text = "Prev",
+            enabled = !loading && page > 1,
+            compact = true,
+            onClick = { onPageChange((page - 1).coerceAtLeast(1)) }
+        )
+        Text(
+            text = "Page $page of $totalPages",
+            style = TextStyle(
+                color = JobboardTokens.Slate,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = JobboardTokens.TabularStyle
+            )
+        )
+        StripeOutlineButton(
+            text = "Next",
+            enabled = !loading && page < totalPages,
+            compact = true,
+            onClick = { onPageChange((page + 1).coerceAtMost(totalPages)) }
+        )
     }
 }

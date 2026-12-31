@@ -31,6 +31,11 @@ object JobboardTokens {
     val DangerSoft = Color(0xFFFEF2F2)
     val DangerBorder = Color(0xFFFECACA)
 
+    val Warning = Color(0xFFB45309)
+    val WarningStrong = Color(0xFF92400E)
+    val WarningSoft = Color(0xFFFFFBEB)
+    val WarningBorder = Color(0xFFFCD34D)
+
     val StatusSavedBg = SurfaceTint
     val StatusSavedFg = Slate
     val StatusSavedBorder = Border

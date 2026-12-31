@@ -18,6 +18,7 @@ import com.vyshnavpc.jobboard.AppContainer
 import com.vyshnavpc.jobboard.core.designsystem.*
 import com.vyshnavpc.jobboard.data.dto.*
 import com.vyshnavpc.jobboard.domain.model.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -64,8 +65,40 @@ fun LogApplicationScreen(
 
     var errorText by remember { mutableStateOf<String?>(null) }
     var submitting by remember { mutableStateOf(false) }
+    var cautiousMatches by remember { mutableStateOf<List<CautiousApplicationMatch>>(emptyList()) }
+    var cautionLookupError by remember { mutableStateOf<String?>(null) }
 
     val selectedCompany = companies.firstOrNull { it.id == selectedCompanyId }
+
+    LaunchedEffect(createNewCompany, selectedCompanyId, newCompanyName, selectedHrIds) {
+        val companyIdQuery = if (!createNewCompany) selectedCompanyId.ifBlank { null } else null
+        val companyNameQuery = if (createNewCompany) newCompanyName.trim().ifBlank { null } else null
+        val hrQuery = selectedHrIds.toList()
+        if (companyIdQuery == null && companyNameQuery == null && hrQuery.isEmpty()) {
+            cautiousMatches = emptyList()
+            cautionLookupError = null
+            return@LaunchedEffect
+        }
+        delay(220L)
+        try {
+            cautiousMatches = container.workspaceRepository.fetchCautiousMatches(
+                companyId = companyIdQuery,
+                companyName = companyNameQuery,
+                hrIds = hrQuery
+            )
+            cautionLookupError = null
+        } catch (ex: Exception) {
+            cautiousMatches = emptyList()
+            cautionLookupError = ex.message ?: "Could not check caution history."
+        }
+    }
+
+    val companyCautionMatches = remember(cautiousMatches) {
+        cautiousMatches.filter { it.matchedCompany }
+    }
+    val hrOnlyCautionMatches = remember(cautiousMatches) {
+        cautiousMatches.filter { !it.matchedCompany && it.matchedHrIds.isNotEmpty() }
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(JobboardTokens.Bg)) {
         StripeTopHeader(title = "Log application", onBack = onBack)
@@ -156,6 +189,22 @@ fun LogApplicationScreen(
                         StripeTextField("Website URL", newCompanyWebsite, { newCompanyWebsite = it }, placeholder = "https://...")
                     }
                 }
+                if (cautionLookupError != null) {
+                    Spacer(Modifier.height(10.dp))
+                    StripeErrorBanner("Could not check caution history: $cautionLookupError")
+                }
+                if (companyCautionMatches.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    CautionMatchesBanner(
+                        heading = if (companyCautionMatches.size == 1) {
+                            "Caution: You previously flagged an application at this company"
+                        } else {
+                            "Caution: You previously flagged ${companyCautionMatches.size} applications at this company"
+                        },
+                        description = "Review these previous notes before logging another application here.",
+                        matches = companyCautionMatches
+                    )
+                }
             }
 
             StripeCard {
@@ -175,6 +224,18 @@ fun LogApplicationScreen(
                     Text(
                         text = hrs.filter { it.id in selectedHrIds }.joinToString(", ") { it.fullName },
                         style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (hrOnlyCautionMatches.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    CautionMatchesBanner(
+                        heading = if (hrOnlyCautionMatches.size == 1) {
+                            "Caution: A selected HR contact is linked to a flagged application"
+                        } else {
+                            "Caution: Selected HR contacts are linked to ${hrOnlyCautionMatches.size} flagged applications"
+                        },
+                        description = "Review these flagged interactions before submitting.",
+                        matches = hrOnlyCautionMatches
                     )
                 }
             }
@@ -202,6 +263,26 @@ fun LogApplicationScreen(
                             StripeTextField("Resume Title", newResumeTitle, { newResumeTitle = it }, placeholder = "Backend Resume")
                             StripeTextField("Google Drive URL", newResumeDriveUrl, { newResumeDriveUrl = it }, placeholder = "https://drive.google.com/...")
                         }
+                    }
+                }
+            }
+
+            if (cautiousMatches.isNotEmpty()) {
+                StripeCard(
+                    backgroundColor = JobboardTokens.WarningSoft,
+                    borderColor = JobboardTokens.WarningBorder,
+                    padding = 10.dp
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CautionBadge(count = cautiousMatches.size)
+                        Text(
+                            text = "Reminder: prior flagged history matches this company or HR.",
+                            color = JobboardTokens.WarningStrong,
+                            fontSize = 12.sp
+                        )
                     }
                 }
             }

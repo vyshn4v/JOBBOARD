@@ -97,14 +97,19 @@ const dummyResume: ResumeDto = {
 };
 
 test('Company, Website, and HR use cases validate inputs and map NOT_FOUND cleanly', async () => {
-  let capturedCompanyArchivedFilter: boolean | undefined;
+  let capturedCompanyFilters: {
+    archived?: boolean;
+    cautious?: boolean;
+    hasApplications?: boolean;
+    sort?: string;
+  } | undefined;
   const companiesRepo: CompanyRepository = {
     listByUser: async (_uid, filters) => {
-      capturedCompanyArchivedFilter = filters?.archived;
+      capturedCompanyFilters = filters;
       return [];
     },
     listPageByUser: async (_uid, filters, pagination) => {
-      capturedCompanyArchivedFilter = filters.archived;
+      capturedCompanyFilters = filters;
       return { items: [], total: 0, page: 1, limit: pagination.limit, totalPages: 1 };
     },
     findById: async () => null,
@@ -159,7 +164,27 @@ test('Company, Website, and HR use cases validate inputs and map NOT_FOUND clean
     (err) => err instanceof DomainError && err.code === 'VALIDATION'
   );
   await new ListCompaniesUseCase(companiesRepo).execute('u1', { archived: 'true' });
-  assert.equal(capturedCompanyArchivedFilter, true);
+  assert.equal(capturedCompanyFilters?.archived, true);
+  await assert.rejects(
+    () => new ListCompaniesUseCase(companiesRepo).execute('u1', { cautious: 'maybe' }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await assert.rejects(
+    () => new ListCompaniesUseCase(companiesRepo).execute('u1', { hasApplications: '1' }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await assert.rejects(
+    () => new ListCompaniesUseCase(companiesRepo).execute('u1', { sort: 'invalid' }),
+    (err) => err instanceof DomainError && err.code === 'VALIDATION'
+  );
+  await new ListCompaniesUseCase(companiesRepo).execute('u1', {
+    cautious: 'true',
+    hasApplications: 'false',
+    sort: 'cautious'
+  });
+  assert.equal(capturedCompanyFilters?.cautious, true);
+  assert.equal(capturedCompanyFilters?.hasApplications, false);
+  assert.equal(capturedCompanyFilters?.sort, 'cautious');
   await assert.rejects(
     () => new SetCompanyArchiveUseCase(companiesRepo).execute('u1', 'c1', 'yes'),
     (err) => err instanceof DomainError && err.code === 'VALIDATION'

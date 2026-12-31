@@ -13,4 +13,5 @@ Every implementation phase MUST be executed sequentially with explicit user veri
 
 - Implement only one phase at a time.
 - Run that phase's checks and provide exact manual test instructions.
+- For any UI change, apply matching changes in `android/`, rebuild `app-debug.apk`, copy it to `apps/web/public/downloads/jobboard.apk`, and rebuild `apps/web` so the web download stays current.
 - Wait for explicit user approval before starting the next phase.

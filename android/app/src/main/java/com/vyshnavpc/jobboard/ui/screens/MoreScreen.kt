@@ -30,6 +30,7 @@ fun MoreScreen(
     onOpenResumes: () -> Unit,
     onOpenUsefulLinks: () -> Unit,
     onOpenLeetCode: () -> Unit,
+    onOpenInterviewBank: () -> Unit,
     onOpenArchive: () -> Unit,
     onOpenAccount: () -> Unit
 ) {
@@ -73,6 +74,8 @@ fun MoreScreen(
             MoreRow(AppIcons.Link, "Useful Links", "Saved documentation, references, and sub-links", onOpenUsefulLinks)
             HorizontalDivider(color = JobboardTokens.Border)
             MoreRow(AppIcons.Code, "LeetCode", "Dashboard, LeetBoard, and problem catalog search", onOpenLeetCode)
+            HorizontalDivider(color = JobboardTokens.Border)
+            MoreRow(AppIcons.Grid, "Interview Bank", "Saved Q&A, tags, and persisted AI answers", onOpenInterviewBank)
             HorizontalDivider(color = JobboardTokens.Border)
             MoreRow(AppIcons.Archive, "Archive", "Restore archived jobs, HRs, companies, and resumes", onOpenArchive)
             HorizontalDivider(color = JobboardTokens.Border)

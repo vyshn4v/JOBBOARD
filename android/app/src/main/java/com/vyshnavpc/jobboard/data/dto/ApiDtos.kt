@@ -68,6 +68,7 @@ data class CompanyDto(
     val websites: List<CompanyWebsiteDto> = emptyList(),
     val hrCount: Int = 0,
     val applicationCount: Int = 0,
+    val cautiousApplicationCount: Int = 0,
     val archivedAt: String? = null,
     val createdAt: String = "",
     val updatedAt: String = ""
@@ -103,6 +104,27 @@ data class HrSummaryDto(
 )
 
 @Serializable
+data class HrCompanyLinkDto(
+    val id: String,
+    val name: String,
+    val applicationCount: Int = 0,
+    val cautiousApplicationCount: Int = 0
+)
+
+@Serializable
+data class HrLinkedApplicationDto(
+    val id: String,
+    val jobTitle: String,
+    val companyId: String,
+    val companyName: String,
+    val status: String,
+    val appliedAt: String,
+    val cautionedAt: String? = null,
+    val cautionReason: String? = null,
+    val archivedAt: String? = null
+)
+
+@Serializable
 data class HrContactDto(
     val id: String,
     val companyId: String? = null,
@@ -116,7 +138,12 @@ data class HrContactDto(
     val applicationCount: Int = 0,
     val archivedAt: String? = null,
     val createdAt: String = "",
-    val updatedAt: String = ""
+    val updatedAt: String = "",
+    val emails: List<String> = emptyList(),
+    val phones: List<String> = emptyList(),
+    val cautiousApplicationCount: Int = 0,
+    val linkedCompanies: List<HrCompanyLinkDto> = emptyList(),
+    val linkedApplications: List<HrLinkedApplicationDto> = emptyList()
 )
 
 @Serializable
@@ -127,7 +154,9 @@ data class CreateHrContactInputDto(
     val phone: String? = null,
     val linkedinUrl: String? = null,
     val roleTitle: String? = null,
-    val notes: String? = null
+    val notes: String? = null,
+    val emails: List<String>? = null,
+    val phones: List<String>? = null
 )
 
 @Serializable
@@ -138,7 +167,9 @@ data class UpdateHrContactInputDto(
     val phone: String? = null,
     val linkedinUrl: String? = null,
     val roleTitle: String? = null,
-    val notes: String? = null
+    val notes: String? = null,
+    val emails: List<String>? = null,
+    val phones: List<String>? = null
 )
 
 @Serializable
@@ -227,7 +258,9 @@ data class JobApplicationListItemDto(
     val promotedAt: String? = null,
     val archivedAt: String? = null,
     val createdAt: String = "",
-    val updatedAt: String = ""
+    val updatedAt: String = "",
+    val cautionedAt: String? = null,
+    val cautionReason: String? = null
 )
 
 @Serializable
@@ -237,7 +270,8 @@ data class JobCompanyDetailDto(
     val industry: String? = null,
     val location: String? = null,
     val notes: String? = null,
-    val websites: List<CompanyWebsiteDto> = emptyList()
+    val websites: List<CompanyWebsiteDto> = emptyList(),
+    val cautiousApplicationCount: Int = 0
 )
 
 @Serializable
@@ -263,7 +297,31 @@ data class JobApplicationDetailDto(
     val promotedAt: String? = null,
     val archivedAt: String? = null,
     val createdAt: String = "",
-    val updatedAt: String = ""
+    val updatedAt: String = "",
+    val cautionedAt: String? = null,
+    val cautionReason: String? = null
+)
+
+@Serializable
+data class CautiousApplicationMatchDto(
+    val id: String,
+    val jobTitle: String,
+    val companyId: String,
+    val companyName: String,
+    val status: String,
+    val appliedAt: String,
+    val cautionedAt: String,
+    val cautionReason: String? = null,
+    val archivedAt: String? = null,
+    val matchedCompany: Boolean = false,
+    val matchedHrIds: List<String> = emptyList(),
+    val hrContacts: List<HrSummaryDto> = emptyList()
+)
+
+@Serializable
+data class UpdateJobCautionInputDto(
+    val cautious: Boolean,
+    val reason: String? = null
 )
 
 @Serializable
@@ -500,7 +558,9 @@ data class HackerNewsStoryDto(
     val isNew: Boolean = false,
     val firstSeenAt: String = "",
     val lastSeenAt: String = "",
-    val emailedAt: String? = null
+    val emailedAt: String? = null,
+    val isRead: Boolean = false,
+    val readAt: String? = null
 )
 
 @Serializable
@@ -514,13 +574,106 @@ data class HackerNewsDigestStatusDto(
     val lastEmailedAt: String? = null,
     val newCount: Int = 0,
     val totalTracked: Int = 0,
-    val lastRunError: String? = null
+    val lastRunError: String? = null,
+    val unreadCount: Int = 0,
+    val lastSyncError: String? = null
 )
 
 @Serializable
 data class HackerNewsFeedResponseDto(
     val stories: List<HackerNewsStoryDto> = emptyList(),
+    val status: HackerNewsDigestStatusDto,
+    val total: Int? = null,
+    val page: Int? = null,
+    val limit: Int? = null,
+    val totalPages: Int? = null
+)
+
+@Serializable
+data class MarkHackerNewsReadInputDto(
+    val hnIds: List<String>? = null,
+    val markAll: Boolean? = null
+)
+
+@Serializable
+data class HackerNewsReadUpdateResultDto(
+    val updatedCount: Int = 0,
     val status: HackerNewsDigestStatusDto
+)
+
+@Serializable
+data class InterviewTagDto(
+    val slug: String,
+    val label: String
+)
+
+@Serializable
+data class InterviewTagOptionDto(
+    val slug: String,
+    val label: String,
+    val questionCount: Int = 0
+)
+
+@Serializable
+data class InterviewAiStatusDto(
+    val available: Boolean = false,
+    val provider: String = "unconfigured",
+    val model: String? = null,
+    val availableModels: List<String> = emptyList(),
+    val message: String = ""
+)
+
+@Serializable
+data class InterviewQuestionDto(
+    val id: String,
+    val title: String,
+    val promptDetails: String? = null,
+    val difficulty: String? = null,
+    val tags: List<InterviewTagDto> = emptyList(),
+    val solutionMarkdown: String? = null,
+    val solutionProvider: String? = null,
+    val solutionModel: String? = null,
+    val solutionGeneratedAt: String? = null,
+    val createdAt: String = "",
+    val updatedAt: String = ""
+)
+
+@Serializable
+data class InterviewQuestionListResponseDto(
+    val items: List<InterviewQuestionDto> = emptyList(),
+    val totalCount: Int = 0,
+    val solvedCount: Int = 0,
+    val tags: List<InterviewTagOptionDto> = emptyList()
+)
+
+@Serializable
+data class CreateInterviewQuestionInputDto(
+    val title: String,
+    val promptDetails: String? = null,
+    val difficulty: String? = null,
+    val tags: List<String> = emptyList()
+)
+
+@Serializable
+data class UpdateInterviewQuestionInputDto(
+    val title: String? = null,
+    val promptDetails: String? = null,
+    val difficulty: String? = null,
+    val tags: List<String>? = null,
+    val solutionMarkdown: String? = null
+)
+
+@Serializable
+data class GenerateInterviewSolutionInputDto(
+    val force: Boolean = false,
+    val customInstruction: String? = null,
+    val model: String? = null
+)
+
+@Serializable
+data class GenerateInterviewSolutionResultDto(
+    val cached: Boolean = false,
+    val question: InterviewQuestionDto
 )
 
 @Serializable
@@ -599,12 +752,20 @@ fun DriveFolderStatusDto.toDomain() = DriveFolderStatus(folderId, folderName, fo
 fun CompanyWebsiteDto.toDomain() = CompanyWebsite(id, companyId, url, label, isPrimary, createdAt)
 fun CompanyDto.toDomain() = Company(
     id, name, industry, location, notes, websites.map { it.toDomain() },
-    hrCount, applicationCount, archivedAt, createdAt, updatedAt
+    hrCount, applicationCount, archivedAt, createdAt, updatedAt, cautiousApplicationCount
 )
 fun HrSummaryDto.toDomain() = HrSummary(id, fullName, roleTitle, email)
+fun HrCompanyLinkDto.toDomain() = HrCompanyLink(id, name, applicationCount, cautiousApplicationCount)
+fun HrLinkedApplicationDto.toDomain() = HrLinkedApplication(
+    id, jobTitle, companyId, companyName, ApplicationStatus.fromApi(status),
+    appliedAt, cautionedAt, cautionReason, archivedAt
+)
 fun HrContactDto.toDomain() = HrContact(
     id, companyId, companyName, fullName, email, phone, linkedinUrl,
-    roleTitle, notes, applicationCount, archivedAt, createdAt, updatedAt
+    roleTitle, notes, applicationCount, archivedAt, createdAt, updatedAt,
+    emails, phones, cautiousApplicationCount,
+    linkedCompanies.map { it.toDomain() },
+    linkedApplications.map { it.toDomain() }
 )
 fun ResumeDto.toDomain() = Resume(
     id, title, version, fileName, mimeType, fileSizeBytes,
@@ -620,10 +781,11 @@ fun JobApplicationListItemDto.toDomain() = JobApplicationListItem(
     salaryRange, location, companyId, companyName, websiteId, websiteUrl,
     hrContacts.map { it.toDomain() }, resumeId, resumeTitle, resumeVersion,
     resumeDriveUrl, isDraft, source, externalRef, promotedAt,
-    archivedAt, createdAt, updatedAt
+    archivedAt, createdAt, updatedAt, cautionedAt, cautionReason
 )
 fun JobCompanyDetailDto.toDomain() = JobCompanyDetail(
-    id, name, industry, location, notes, websites.map { it.toDomain() }
+    id, name, industry, location, notes, websites.map { it.toDomain() },
+    cautiousApplicationCount
 )
 fun JobApplicationDetailDto.toDomain() = JobApplicationDetail(
     id, jobTitle, jobUrl, ApplicationStatus.fromApi(status), appliedAt, workMode,
@@ -631,7 +793,12 @@ fun JobApplicationDetailDto.toDomain() = JobApplicationDetail(
     hrContacts.map { it.toDomain() }, resume?.toDomain(),
     statusHistory.map { it.toDomain() }, noteEntries.map { it.toDomain() },
     isDraft, source, externalRef, promotedAt,
-    archivedAt, createdAt, updatedAt
+    archivedAt, createdAt, updatedAt, cautionedAt, cautionReason
+)
+fun CautiousApplicationMatchDto.toDomain() = CautiousApplicationMatch(
+    id, jobTitle, companyId, companyName, ApplicationStatus.fromApi(status),
+    appliedAt, cautionedAt, cautionReason, archivedAt, matchedCompany,
+    matchedHrIds, hrContacts.map { it.toDomain() }
 )
 fun LocationDto.toDomain() = LocationOption(name, iso2)
 fun LeetCodeTagDto.toDomain() = LeetCodeTag(name, slug)
@@ -669,14 +836,40 @@ fun LeetCodeDashboardDto.toDomain() = LeetCodeDashboard(
 fun ImportSolvedResultDto.toDomain() = ImportSolvedResult(importedCount, unmatchedItems)
 fun HackerNewsStoryDto.toDomain() = HackerNewsStory(
     hnId, rank, title, url, domain, points, author, postedAt, ageText,
-    commentsCount, commentsUrl, isNew, firstSeenAt, lastSeenAt, emailedAt
+    commentsCount, commentsUrl, isNew, firstSeenAt, lastSeenAt, emailedAt,
+    isRead, readAt
 )
 fun HackerNewsDigestStatusDto.toDomain() = HackerNewsDigestStatus(
     emailConfigured, digestEnabled, recipientEmail, scheduleTime, scheduleTimezone,
-    lastSyncedAt, lastEmailedAt, newCount, totalTracked, lastRunError
+    lastSyncedAt, lastEmailedAt, newCount, totalTracked, lastRunError,
+    unreadCount, lastSyncError
 )
 fun HackerNewsFeedResponseDto.toDomain() = HackerNewsFeedResponse(
-    stories.map { it.toDomain() }, status.toDomain()
+    stories.map { it.toDomain() },
+    status.toDomain(),
+    total ?: stories.size,
+    page ?: 1,
+    limit ?: 20,
+    totalPages ?: 1
+)
+fun HackerNewsReadUpdateResultDto.toDomain() = HackerNewsReadUpdateResult(
+    updatedCount, status.toDomain()
+)
+fun InterviewTagDto.toDomain() = InterviewTag(slug, label)
+fun InterviewTagOptionDto.toDomain() = InterviewTagOption(slug, label, questionCount)
+fun InterviewAiStatusDto.toDomain() = InterviewAiStatus(
+    available, provider, model, availableModels, message
+)
+fun InterviewQuestionDto.toDomain() = InterviewQuestion(
+    id, title, promptDetails, InterviewDifficulty.fromApi(difficulty),
+    tags.map { it.toDomain() }, solutionMarkdown, solutionProvider,
+    solutionModel, solutionGeneratedAt, createdAt, updatedAt
+)
+fun InterviewQuestionListResponseDto.toDomain() = InterviewQuestionListResponse(
+    items.map { it.toDomain() }, totalCount, solvedCount, tags.map { it.toDomain() }
+)
+fun GenerateInterviewSolutionResultDto.toDomain() = GenerateInterviewSolutionResult(
+    cached, question.toDomain()
 )
 fun HackerNewsSyncResultDto.toDomain() = HackerNewsSyncResult(
     stories.map { it.toDomain() }, status.toDomain(), fetchedCount, newCount

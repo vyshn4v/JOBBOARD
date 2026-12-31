@@ -43,6 +43,7 @@ private object Routes {
     const val HRS = "hrs"
     const val HR_DETAIL = "hrs/{hrId}"
     const val PREP = "prep"
+    const val INTERVIEW_BANK = "interview-bank"
     const val MORE = "more"
     const val RESUMES = "resumes"
     const val USEFUL_LINKS = "useful-links"
@@ -287,6 +288,7 @@ fun JobboardNavShell(
                         allHrs = uiState.hrs,
                         onBack = { navController.popBackStack() },
                         onOpenHr = { id -> navController.navigate(Routes.hrDetail(id)) },
+                        onOpenJob = { id -> navController.navigate(Routes.jobDetail(id)) },
                         onRefreshShared = onRefreshShared,
                         onNotify = onNotify
                     )
@@ -297,6 +299,7 @@ fun JobboardNavShell(
                         companies = uiState.companies,
                         hrs = uiState.hrs,
                         onOpenDetail = { id -> navController.navigate(Routes.hrDetail(id)) },
+                        onOpenCompany = { id -> navController.navigate(Routes.companyDetail(id)) },
                         onRefreshShared = onRefreshShared,
                         onNotify = onNotify
                     )
@@ -312,12 +315,20 @@ fun JobboardNavShell(
                         companies = uiState.companies,
                         onBack = { navController.popBackStack() },
                         onOpenCompany = { id -> navController.navigate(Routes.companyDetail(id)) },
+                        onOpenJob = { id -> navController.navigate(Routes.jobDetail(id)) },
                         onRefreshShared = onRefreshShared,
                         onNotify = onNotify
                     )
                 }
                 composable(Routes.PREP) {
                     PrepHubScreen(
+                        container = container,
+                        onBack = { navController.popBackStack() },
+                        onNotify = onNotify
+                    )
+                }
+                composable(Routes.INTERVIEW_BANK) {
+                    InterviewBankScreen(
                         container = container,
                         onBack = { navController.popBackStack() },
                         onNotify = onNotify
@@ -332,6 +343,7 @@ fun JobboardNavShell(
                         onOpenResumes = { navController.navigate(Routes.RESUMES) },
                         onOpenUsefulLinks = { navController.navigate(Routes.USEFUL_LINKS) },
                         onOpenLeetCode = { navController.navigate(Routes.PREP) },
+                        onOpenInterviewBank = { navController.navigate(Routes.INTERVIEW_BANK) },
                         onOpenArchive = { navController.navigate(Routes.ARCHIVE) },
                         onOpenAccount = { navController.navigate(Routes.ACCOUNT) }
                     )
@@ -362,6 +374,7 @@ fun JobboardNavShell(
                 composable(Routes.ARCHIVE) {
                     ArchiveScreen(
                         container = container,
+                        companies = uiState.companies,
                         onBack = { navController.popBackStack() },
                         onOpenJob = { id -> navController.navigate(Routes.jobDetail(id)) },
                         onOpenCompany = { id -> navController.navigate(Routes.companyDetail(id)) },

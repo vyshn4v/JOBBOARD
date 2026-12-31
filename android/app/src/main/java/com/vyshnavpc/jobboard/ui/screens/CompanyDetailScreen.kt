@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.vyshnavpc.jobboard.AppContainer
 import com.vyshnavpc.jobboard.core.designsystem.*
 import com.vyshnavpc.jobboard.core.security.SafeUrlLauncher
+import com.vyshnavpc.jobboard.domain.model.CautiousApplicationMatch
 import com.vyshnavpc.jobboard.domain.model.Company
 import com.vyshnavpc.jobboard.domain.model.HrContact
 import com.vyshnavpc.jobboard.domain.model.Validators
@@ -29,12 +30,14 @@ fun CompanyDetailScreen(
     allHrs: List<HrContact>,
     onBack: () -> Unit,
     onOpenHr: (String) -> Unit,
+    onOpenJob: (String) -> Unit,
     onRefreshShared: () -> Unit,
     onNotify: (String, Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var company by remember { mutableStateOf<Company?>(null) }
+    var cautiousMatches by remember { mutableStateOf<List<CautiousApplicationMatch>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showEdit by remember { mutableStateOf(false) }
@@ -46,7 +49,15 @@ fun CompanyDetailScreen(
         loading = true
         errorMessage = null
         try {
-            company = container.workspaceRepository.fetchCompanyDetail(companyId)
+            val loaded = container.workspaceRepository.fetchCompanyDetail(companyId)
+            company = loaded
+            cautiousMatches = if (loaded.cautiousApplicationCount > 0) {
+                runCatching {
+                    container.workspaceRepository.fetchCautiousMatches(companyId = loaded.id)
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
         } catch (ex: Exception) {
             errorMessage = ex.message ?: "Unable to load company."
         } finally {
@@ -55,7 +66,7 @@ fun CompanyDetailScreen(
     }
 
     val companyHrs = remember(allHrs, companyId) {
-        allHrs.filter { it.companyId == companyId }
+        allHrs.filter { it.isLinkedToCompany(companyId) }
     }
 
     Column(modifier = Modifier.fillMaxSize().background(JobboardTokens.Bg)) {
@@ -109,13 +120,32 @@ fun CompanyDetailScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            CautionMatchesBanner(
+                heading = if (cautiousMatches.size == 1) {
+                    "1 cautious application recorded for this company"
+                } else {
+                    "${cautiousMatches.size} cautious applications recorded for this company"
+                },
+                description = "These flagged applications will warn you whenever you log a new application for this company.",
+                matches = cautiousMatches,
+                onOpenJob = onOpenJob
+            )
+
             StripeCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(current.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(current.name, style = MaterialTheme.typography.headlineSmall)
+                        if (current.cautiousApplicationCount > 0) {
+                            CautionBadge(count = current.cautiousApplicationCount)
+                        }
+                    }
                     StripeOutlineButton("Edit", onClick = { showEdit = true }, compact = true)
                 }
                 Spacer(Modifier.height(10.dp))
@@ -203,28 +233,42 @@ fun CompanyDetailScreen(
             }
 
             StripeCard {
-                Text("HR contacts (${companyHrs.size})", style = MaterialTheme.typography.titleMedium)
+                Text("Linked HR contacts (${companyHrs.size})", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 if (companyHrs.isEmpty()) {
-                    Text("No HR contacts linked to this company.", style = MaterialTheme.typography.bodySmall)
+                    Text("No HR contacts assigned to this company yet.", style = MaterialTheme.typography.bodySmall)
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         companyHrs.forEach { hr ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(JobboardTokens.SurfaceTint)
-                                    .border(1.dp, JobboardTokens.Border, JobboardTokens.SharpShape)
-                                    .padding(10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(hr.fullName, fontWeight = FontWeight.SemiBold, color = JobboardTokens.Navy)
-                                    Text(hr.roleTitle ?: hr.email ?: "HR Contact", style = MaterialTheme.typography.bodySmall)
+                            val emails = hr.resolvedEmails
+                            val phones = hr.resolvedPhones
+                            val subtitle = buildList {
+                                add(hr.roleTitle ?: "HR Contact")
+                                if (!hr.companyId.isNullOrBlank() && hr.companyId != companyId && !hr.companyName.isNullOrBlank()) {
+                                    add("Primary: ${hr.companyName}")
                                 }
-                                StripeLinkTextButton("Details ›", onClick = { onOpenHr(hr.id) })
+                            }.joinToString(" · ")
+                            val metaLines = buildList {
+                                if (emails.isNotEmpty()) add("Email: ${emails.joinToString(", ")}")
+                                if (phones.isNotEmpty()) add("Phone: ${phones.joinToString(", ")}")
                             }
+                            StripeRecordCard(
+                                title = hr.fullName,
+                                subtitle = subtitle,
+                                isCautious = hr.cautiousApplicationCount > 0,
+                                onClick = { onOpenHr(hr.id) },
+                                badge = if (hr.cautiousApplicationCount > 0) {
+                                    { CautionBadge(count = hr.cautiousApplicationCount) }
+                                } else null,
+                                metaLines = metaLines,
+                                actions = {
+                                    RecordActionLink(
+                                        text = "Details ›",
+                                        color = JobboardTokens.Navy,
+                                        onClick = { onOpenHr(hr.id) }
+                                    )
+                                }
+                            )
                         }
                     }
                 }

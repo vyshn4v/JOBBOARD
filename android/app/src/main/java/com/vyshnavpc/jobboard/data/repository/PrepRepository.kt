@@ -120,4 +120,95 @@ class PrepRepository(private val apiClient: ApiClient) {
             ImportSolvedLeetCodeBatchInputDto.serializer(),
             ImportSolvedResultDto.serializer()
         ).toDomain()
+
+    suspend fun fetchInterviewQuestions(
+        query: String = "",
+        tags: List<String> = emptyList(),
+        tagMode: InterviewTagMatchMode = InterviewTagMatchMode.ANY,
+        solution: InterviewSolutionFilter = InterviewSolutionFilter.ALL,
+        difficulty: InterviewDifficulty? = null,
+        sort: InterviewBankSort = InterviewBankSort.RECENT
+    ): InterviewQuestionListResponse {
+        val params = buildList {
+            if (query.isNotBlank()) add("q=${encode(query.trim())}")
+            val cleanedTags = tags.filter { it.isNotBlank() }.distinct()
+            if (cleanedTags.isNotEmpty()) {
+                add("tags=${encode(cleanedTags.joinToString(","))}")
+                add("tagMode=${tagMode.apiValue}")
+            }
+            if (solution != InterviewSolutionFilter.ALL) add("solution=${solution.apiValue}")
+            if (difficulty != null) add("difficulty=${difficulty.apiValue}")
+            add("sort=${sort.apiValue}")
+        }
+        return apiClient.get(
+            "/api/interview-questions?${params.joinToString("&")}",
+            InterviewQuestionListResponseDto.serializer()
+        ).toDomain()
+    }
+
+    suspend fun fetchInterviewAiStatus(): InterviewAiStatus =
+        apiClient.get(
+            "/api/interview-questions/ai-status",
+            InterviewAiStatusDto.serializer()
+        ).toDomain()
+
+    suspend fun createInterviewQuestion(
+        title: String,
+        promptDetails: String?,
+        difficulty: InterviewDifficulty?,
+        tags: List<String>
+    ): InterviewQuestion =
+        apiClient.post(
+            "/api/interview-questions",
+            CreateInterviewQuestionInputDto(
+                title = title.trim(),
+                promptDetails = promptDetails?.trim()?.ifEmpty { null },
+                difficulty = difficulty?.apiValue,
+                tags = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            ),
+            CreateInterviewQuestionInputDto.serializer(),
+            InterviewQuestionDto.serializer()
+        ).toDomain()
+
+    suspend fun updateInterviewQuestion(
+        id: String,
+        title: String? = null,
+        promptDetails: String? = null,
+        difficulty: InterviewDifficulty? = null,
+        tags: List<String>? = null,
+        solutionMarkdown: String? = null
+    ): InterviewQuestion =
+        apiClient.patch(
+            "/api/interview-questions/${encode(id)}",
+            UpdateInterviewQuestionInputDto(
+                title = title?.trim(),
+                promptDetails = promptDetails?.trim()?.ifEmpty { null },
+                difficulty = difficulty?.apiValue,
+                tags = tags?.map { it.trim() }?.filter { it.isNotEmpty() }?.distinct(),
+                solutionMarkdown = solutionMarkdown
+            ),
+            UpdateInterviewQuestionInputDto.serializer(),
+            InterviewQuestionDto.serializer()
+        ).toDomain()
+
+    suspend fun deleteInterviewQuestion(id: String): Boolean =
+        apiClient.delete("/api/interview-questions/${encode(id)}", OkDto.serializer()).ok
+
+    suspend fun generateInterviewSolution(
+        id: String,
+        force: Boolean = false,
+        customInstruction: String? = null,
+        model: String? = null
+    ): GenerateInterviewSolutionResult =
+        apiClient.post(
+            "/api/interview-questions/${encode(id)}/solution",
+            GenerateInterviewSolutionInputDto(
+                force = force,
+                customInstruction = customInstruction?.trim()?.ifEmpty { null },
+                model = model?.trim()?.ifEmpty { null }
+            ),
+            GenerateInterviewSolutionInputDto.serializer(),
+            GenerateInterviewSolutionResultDto.serializer(),
+            longTimeout = true
+        ).toDomain()
 }

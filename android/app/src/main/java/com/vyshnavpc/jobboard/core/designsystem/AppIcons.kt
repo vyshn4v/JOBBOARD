@@ -225,4 +225,12 @@ object AppIcons {
             strokePath("M5 12.5 L9.8 17.3 L19 7.2")
         }
     }
+
+    val Warning: ImageVector by lazy {
+        strokeIcon("Warning") {
+            strokePath("M10.3 3.9 L1.8 18 C1.4 18.8 2 20 3.5 20 H20.5 C22 20 22.6 18.8 22.2 18 L13.7 3.9 C13 2.7 11 2.7 10.3 3.9 Z")
+            strokePath("M12 9 V13")
+            strokePath("M12 17 H12.01")
+        }
+    }
 }

@@ -6,7 +6,7 @@ import {
   type UpdateCompanyInput
 } from '@jobboard/shared';
 import { DomainError } from '../../../domain/errors/DomainError.js';
-import type { CompanyRepository } from '../../../domain/repositories/CompanyRepository.js';
+import type { CompanyRepository, CompanySortOption } from '../../../domain/repositories/CompanyRepository.js';
 import type { CachePort } from '../../../domain/services/CachePort.js';
 import {
   CACHE_TTLS,
@@ -47,6 +47,8 @@ export function normalizeCreateCompanyInput(input: CreateCompanyInput): CreateCo
   };
 }
 
+const COMPANY_SORT_OPTIONS: readonly CompanySortOption[] = ['name', 'recent', 'apps', 'cautious'];
+
 export class ListCompaniesUseCase {
   constructor(
     private readonly companies: CompanyRepository,
@@ -58,17 +60,47 @@ export class ListCompaniesUseCase {
     rawFilters?: {
       query?: string | undefined;
       archived?: string | undefined;
+      cautious?: string | undefined;
+      hasApplications?: string | undefined;
+      sort?: string | undefined;
       page?: string | undefined;
       limit?: string | undefined;
     }
   ): Promise<CompanyDto[] | PaginatedResponseDto<CompanyDto>> {
-    const filters: { query?: string; archived?: boolean } = {};
+    const filters: {
+      query?: string;
+      archived?: boolean;
+      cautious?: boolean;
+      hasApplications?: boolean;
+      sort?: CompanySortOption;
+    } = {};
     const archived = normalizeOptionalText(rawFilters?.archived);
     if (archived) {
       if (archived !== 'true' && archived !== 'false') {
         throw new DomainError('VALIDATION', 'archived must be true or false.');
       }
       filters.archived = archived === 'true';
+    }
+    const cautious = normalizeOptionalText(rawFilters?.cautious);
+    if (cautious) {
+      if (cautious !== 'true' && cautious !== 'false') {
+        throw new DomainError('VALIDATION', 'cautious must be true or false.');
+      }
+      filters.cautious = cautious === 'true';
+    }
+    const hasApplications = normalizeOptionalText(rawFilters?.hasApplications);
+    if (hasApplications) {
+      if (hasApplications !== 'true' && hasApplications !== 'false') {
+        throw new DomainError('VALIDATION', 'hasApplications must be true or false.');
+      }
+      filters.hasApplications = hasApplications === 'true';
+    }
+    const sort = normalizeOptionalText(rawFilters?.sort);
+    if (sort) {
+      if (!(COMPANY_SORT_OPTIONS as readonly string[]).includes(sort)) {
+        throw new DomainError('VALIDATION', 'sort must be one of: name, recent, apps, cautious.');
+      }
+      filters.sort = sort as CompanySortOption;
     }
     const normalizedQuery = normalizeOptionalText(rawFilters?.query);
     if (normalizedQuery) {
@@ -77,6 +109,9 @@ export class ListCompaniesUseCase {
     const pagination = parseOptionalPagination(rawFilters?.page, rawFilters?.limit);
     const cacheKey = cacheKeys.companiesList(userId, {
       archived: filters.archived ?? false,
+      cautious: filters.cautious,
+      hasApplications: filters.hasApplications,
+      sort: filters.sort,
       query: filters.query?.toLowerCase(),
       page: pagination?.page,
       limit: pagination?.limit

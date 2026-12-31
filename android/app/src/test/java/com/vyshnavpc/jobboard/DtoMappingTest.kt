@@ -1,6 +1,11 @@
 package com.vyshnavpc.jobboard
 
 import com.vyshnavpc.jobboard.data.dto.AddJobApplicationNoteInputDto
+import com.vyshnavpc.jobboard.data.dto.CautiousApplicationMatchDto
+import com.vyshnavpc.jobboard.data.dto.CompanyDto
+import com.vyshnavpc.jobboard.data.dto.HackerNewsFeedResponseDto
+import com.vyshnavpc.jobboard.data.dto.HrContactDto
+import com.vyshnavpc.jobboard.data.dto.InterviewQuestionListResponseDto
 import com.vyshnavpc.jobboard.data.dto.JobApplicationDetailDto
 import com.vyshnavpc.jobboard.data.dto.JobApplicationListItemDto
 import com.vyshnavpc.jobboard.data.dto.PromoteDraftJobApplicationInputDto
@@ -9,6 +14,11 @@ import com.vyshnavpc.jobboard.data.dto.UpdateUsefulLinkReadInputDto
 import com.vyshnavpc.jobboard.data.dto.UsefulLinkDto
 import com.vyshnavpc.jobboard.data.dto.toDomain
 import com.vyshnavpc.jobboard.domain.model.ApplicationStatus
+import com.vyshnavpc.jobboard.domain.model.CompanyApplicationsFilter
+import com.vyshnavpc.jobboard.domain.model.CompanyCautionFilter
+import com.vyshnavpc.jobboard.domain.model.CompanySortOption
+import com.vyshnavpc.jobboard.domain.model.HackerNewsDigestFilter
+import com.vyshnavpc.jobboard.domain.model.InterviewDifficulty
 import com.vyshnavpc.jobboard.domain.model.UsefulLinkReadFilter
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -142,5 +152,147 @@ class DtoMappingTest {
             PromoteDraftJobApplicationInputDto(status = "APPLIED", appliedAt = "2026-12-30")
         )
         assertEquals("""{"status":"APPLIED","appliedAt":"2026-12-30"}""", promotePayload)
+    }
+
+    @Test
+    fun companyCautionCountAndFilterEnumsMapCorrectly() {
+        val flaggedRaw = """
+            {
+              "id": "comp-1",
+              "name": "Acme Corp",
+              "hrCount": 2,
+              "applicationCount": 5,
+              "cautiousApplicationCount": 3
+            }
+        """.trimIndent()
+        val flagged = json.decodeFromString(CompanyDto.serializer(), flaggedRaw).toDomain()
+        assertEquals(3, flagged.cautiousApplicationCount)
+
+        val defaultRaw = """
+            {
+              "id": "comp-2",
+              "name": "Beta Inc"
+            }
+        """.trimIndent()
+        val defaults = json.decodeFromString(CompanyDto.serializer(), defaultRaw).toDomain()
+        assertEquals(0, defaults.cautiousApplicationCount)
+
+        assertEquals("CAUTIOUS", CompanyCautionFilter.CAUTIOUS.apiValue)
+        assertEquals("CLEAR", CompanyCautionFilter.CLEAR.apiValue)
+        assertEquals("WITH_APPS", CompanyApplicationsFilter.WITH_APPS.apiValue)
+        assertEquals("NO_APPS", CompanyApplicationsFilter.NO_APPS.apiValue)
+        assertEquals("name", CompanySortOption.NAME.apiValue)
+        assertEquals("recent", CompanySortOption.RECENT.apiValue)
+        assertEquals("apps", CompanySortOption.APPS.apiValue)
+        assertEquals("cautious", CompanySortOption.CAUTIOUS.apiValue)
+    }
+
+    @Test
+    fun hrMultiContactsCautionMatchHnUnreadAndInterviewBankDeserializeSafely() {
+        val hrRaw = """
+            {
+              "id": "hr-1",
+              "companyId": "c1",
+              "companyName": "Acme",
+              "fullName": "Jane Doe",
+              "email": "jane@acme.com",
+              "emails": ["jane@acme.com", "jane.alt@acme.com"],
+              "phone": "+91 111",
+              "phones": ["+91 111", "+91 222"],
+              "cautiousApplicationCount": 2,
+              "linkedCompanies": [
+                { "id": "c1", "name": "Acme", "applicationCount": 2, "cautiousApplicationCount": 1 },
+                { "id": "c2", "name": "Beta", "applicationCount": 1, "cautiousApplicationCount": 1 }
+              ],
+              "linkedApplications": [
+                {
+                  "id": "j1",
+                  "jobTitle": "SWE",
+                  "companyId": "c2",
+                  "companyName": "Beta",
+                  "status": "HOLD",
+                  "appliedAt": "2026-12-20",
+                  "cautionedAt": "2026-12-25T10:00:00.000Z",
+                  "cautionReason": "Delayed feedback"
+                }
+              ]
+            }
+        """.trimIndent()
+        val hr = json.decodeFromString(HrContactDto.serializer(), hrRaw).toDomain()
+        assertEquals(2, hr.resolvedEmails.size)
+        assertEquals(2, hr.resolvedPhones.size)
+        assertTrue(hr.isLinkedToCompany("c2"))
+        assertEquals(2, hr.allCompanies().size)
+        assertEquals(2, hr.cautiousApplicationCount)
+        assertEquals(1, hr.linkedApplications.size)
+        assertEquals("Delayed feedback", hr.linkedApplications[0].cautionReason)
+
+        val cautionRaw = """
+            {
+              "id": "j1",
+              "jobTitle": "SWE",
+              "companyId": "c1",
+              "companyName": "Acme",
+              "status": "REJECTED",
+              "appliedAt": "2026-12-01",
+              "cautionedAt": "2026-12-10T00:00:00.000Z",
+              "cautionReason": "Ghosted",
+              "matchedCompany": true,
+              "matchedHrIds": ["hr-1"],
+              "hrContacts": [{ "id": "hr-1", "fullName": "Jane Doe" }]
+            }
+        """.trimIndent()
+        val match = json.decodeFromString(CautiousApplicationMatchDto.serializer(), cautionRaw).toDomain()
+        assertTrue(match.matchedCompany)
+        assertEquals(listOf("hr-1"), match.matchedHrIds)
+        assertEquals("Ghosted", match.cautionReason)
+
+        val hnRaw = """
+            {
+              "stories": [
+                {
+                  "hnId": "42",
+                  "rank": 1,
+                  "title": "News",
+                  "url": "https://example.com",
+                  "commentsUrl": "https://news.ycombinator.com/item?id=42",
+                  "isNew": true,
+                  "isRead": false
+                }
+              ],
+              "status": { "unreadCount": 1, "newCount": 1, "totalTracked": 10 },
+              "total": 10,
+              "page": 2,
+              "limit": 20,
+              "totalPages": 1
+            }
+        """.trimIndent()
+        val hnFeed = json.decodeFromString(HackerNewsFeedResponseDto.serializer(), hnRaw).toDomain()
+        assertFalse(hnFeed.stories[0].isRead)
+        assertEquals(1, hnFeed.status.unreadCount)
+        assertEquals(2, hnFeed.page)
+        assertEquals("UNREAD", HackerNewsDigestFilter.UNREAD.apiValue)
+        assertEquals("READ", HackerNewsDigestFilter.READ.apiValue)
+
+        val interviewRaw = """
+            {
+              "items": [
+                {
+                  "id": "q1",
+                  "title": "Explain event loop",
+                  "difficulty": "MEDIUM",
+                  "tags": [{ "slug": "js", "label": "JavaScript" }],
+                  "solutionMarkdown": "## Answer"
+                }
+              ],
+              "totalCount": 1,
+              "solvedCount": 1,
+              "tags": [{ "slug": "js", "label": "JavaScript", "questionCount": 1 }]
+            }
+        """.trimIndent()
+        val interviewList = json.decodeFromString(InterviewQuestionListResponseDto.serializer(), interviewRaw).toDomain()
+        assertEquals(1, interviewList.solvedCount)
+        assertEquals(InterviewDifficulty.MEDIUM, interviewList.items[0].difficulty)
+        assertTrue(interviewList.items[0].hasSolution)
     }
 }

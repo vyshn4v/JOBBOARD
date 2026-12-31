@@ -17,6 +17,7 @@ This file defines mandatory operating rules for every coding agent working in th
 4. **Latency Under 500 ms**: Database-backed API routes MUST respond well under **500 ms** using single indexed SQL `JOIN` queries and a persistent `pg` pool.
 5. **Clean Architecture Boundaries**: Dependencies flow strictly inward (`interfaces` / `infrastructure` -> `application` -> `domain`). Domain and Application layers never import `pg`, `node:http`, or `process.env`.
 6. **UI Prototype Parity**: Match the approved visual layout, flows, and accessibility rules demonstrated in `prototype/` and `docs/ui-guidelines.md`.
+7. **Mobile UI Parity & APK Attachment**: Every web UI change MUST also be implemented in the Android mobile app (`android/`). After mobile UI changes, rebuild the Android APK (`android\gradlew.bat assembleDebug`), copy `android/app/build/outputs/apk/debug/app-debug.apk` to `apps/web/public/downloads/jobboard.apk`, and rebuild `apps/web` so the latest APK is attached and downloadable from `/downloads/jobboard.apk` in the web UI.
 
 ## Harness Documentation Index
 

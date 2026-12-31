@@ -55,8 +55,45 @@ class ContentRepository(private val apiClient: ApiClient) {
     suspend fun deleteUsefulLink(linkId: String): Boolean =
         apiClient.delete("/api/useful-links/${encode(linkId)}", OkDto.serializer()).ok
 
-    suspend fun fetchHackerNewsFeed(): HackerNewsFeedResponse =
-        apiClient.get("/api/hacker-news", HackerNewsFeedResponseDto.serializer()).toDomain()
+    suspend fun fetchHackerNewsFeed(
+        query: String = "",
+        digest: HackerNewsDigestFilter = HackerNewsDigestFilter.ALL,
+        sort: HackerNewsSortOption = HackerNewsSortOption.RANK,
+        page: Int = 1,
+        limit: Int = 20
+    ): HackerNewsFeedResponse {
+        val params = buildList {
+            if (query.isNotBlank()) add("q=${encode(query.trim())}")
+            if (digest != HackerNewsDigestFilter.ALL) add("digest=${digest.apiValue}")
+            add("sort=${sort.apiValue}")
+            add("page=$page")
+            add("limit=$limit")
+        }
+        return apiClient.get(
+            "/api/hacker-news?${params.joinToString("&")}",
+            HackerNewsFeedResponseDto.serializer()
+        ).toDomain()
+    }
+
+    suspend fun markHackerNewsRead(
+        hnIds: List<String>? = null,
+        markAll: Boolean = false
+    ): HackerNewsReadUpdateResult =
+        apiClient.post(
+            "/api/hacker-news/read",
+            MarkHackerNewsReadInputDto(
+                hnIds = hnIds,
+                markAll = if (markAll) true else null
+            ),
+            MarkHackerNewsReadInputDto.serializer(),
+            HackerNewsReadUpdateResultDto.serializer()
+        ).toDomain()
+
+    suspend fun markHackerNewsUnread(hnId: String): HackerNewsReadUpdateResult =
+        apiClient.postEmpty(
+            "/api/hacker-news/${encode(hnId)}/unread",
+            HackerNewsReadUpdateResultDto.serializer()
+        ).toDomain()
 
     suspend fun syncHackerNews(): HackerNewsSyncResult =
         apiClient.postEmpty("/api/hacker-news/sync", HackerNewsSyncResultDto.serializer()).toDomain()

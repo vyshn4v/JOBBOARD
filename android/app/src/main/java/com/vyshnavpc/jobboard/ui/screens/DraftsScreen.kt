@@ -218,128 +218,70 @@ fun DraftsScreen(
                     key = { it.id },
                     contentType = { "draft_row" }
                 ) { draft ->
-                    DraftRowCard(
-                        draft = draft,
+                    val isMuse = draft.source.equals("muse", ignoreCase = true)
+                    val metaLines = buildList {
+                        if (draft.hrContacts.isNotEmpty()) {
+                            add("HR: ${draft.hrContacts.joinToString(", ") { it.fullName }}")
+                        }
+                    }
+                    StripeRecordCard(
+                        title = draft.jobTitle,
+                        subtitle = "${draft.companyName} · ${draft.workMode ?: "Unspecified"} · ${draft.updatedAt.take(10)}",
                         onClick = { onOpenDetail(draft.id) },
-                        onOpenUrl = { url ->
-                            if (!SafeUrlLauncher.openExternal(context, url)) {
-                                onNotify("Unable to open link safely.", true)
+                        badge = { StatusBadge(status = draft.status) },
+                        headerExtra = {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                StripeBadge(
+                                    text = if (isMuse) "Muse" else "Web",
+                                    background = if (isMuse) JobboardTokens.IndigoSoft else JobboardTokens.SurfaceTint,
+                                    foreground = if (isMuse) JobboardTokens.Indigo else JobboardTokens.Slate,
+                                    border = if (isMuse) JobboardTokens.IndigoBorder else JobboardTokens.Border
+                                )
+                                if (!draft.resumeDriveUrl.isNullOrBlank()) {
+                                    StripeBadge(
+                                        text = "Resume ready",
+                                        background = JobboardTokens.EasyBg,
+                                        foreground = JobboardTokens.EasyText,
+                                        border = JobboardTokens.EasyBorder
+                                    )
+                                } else {
+                                    StripeBadge(
+                                        text = "Missing — required",
+                                        background = JobboardTokens.UnreadPillBg,
+                                        foreground = JobboardTokens.UnreadPillFg,
+                                        border = JobboardTokens.UnreadPillBorder
+                                    )
+                                }
                             }
+                        },
+                        metaLines = metaLines,
+                        actions = {
+                            if (!draft.resumeDriveUrl.isNullOrBlank()) {
+                                RecordActionLink(
+                                    text = buildString {
+                                        append(draft.resumeTitle ?: "Resume")
+                                        if (draft.resumeVersion != null) append(" v${draft.resumeVersion}")
+                                    }.take(22),
+                                    color = JobboardTokens.Slate,
+                                    onClick = {
+                                        if (!SafeUrlLauncher.openExternal(context, draft.resumeDriveUrl)) {
+                                            onNotify("Unable to open link safely.", true)
+                                        }
+                                    }
+                                )
+                            }
+                            RecordActionLink(
+                                text = "Details ›",
+                                color = JobboardTokens.Navy,
+                                onClick = { onOpenDetail(draft.id) }
+                            )
                         }
                     )
                 }
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DraftRowCard(
-    draft: JobApplicationListItem,
-    onClick: () -> Unit,
-    onOpenUrl: (String) -> Unit
-) {
-    val isMuse = draft.source.equals("muse", ignoreCase = true)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, JobboardTokens.Border, JobboardTokens.SharpShape)
-            .background(JobboardTokens.Bg)
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(JobboardTokens.SurfaceTint)
-                .padding(horizontal = 11.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = draft.jobTitle,
-                    color = JobboardTokens.Indigo,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(3.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    StripeBadge(
-                        text = if (isMuse) "Muse" else "Web",
-                        background = if (isMuse) JobboardTokens.IndigoSoft else JobboardTokens.SurfaceTint,
-                        foreground = if (isMuse) JobboardTokens.Indigo else JobboardTokens.Slate,
-                        border = if (isMuse) JobboardTokens.IndigoBorder else JobboardTokens.Border
-                    )
-                    Text(
-                        text = "${draft.companyName} · ${draft.workMode ?: "Unspecified"} · ${draft.updatedAt.take(10)}",
-                        style = TextStyle(
-                            color = JobboardTokens.Slate,
-                            fontSize = 11.5.sp,
-                            fontFeatureSettings = JobboardTokens.TabularStyle
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            StatusBadge(status = draft.status)
-        }
-        HorizontalDivider(color = JobboardTokens.Border)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 11.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (!draft.resumeDriveUrl.isNullOrBlank()) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    StripeBadge(
-                        text = "Resume ready",
-                        background = JobboardTokens.EasyBg,
-                        foreground = JobboardTokens.EasyText,
-                        border = JobboardTokens.EasyBorder
-                    )
-                    Text(
-                        text = buildString {
-                            append(draft.resumeTitle ?: "Resume")
-                            if (draft.resumeVersion != null) append(" v${draft.resumeVersion}")
-                        },
-                        color = JobboardTokens.Slate,
-                        fontSize = 11.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { onOpenUrl(draft.resumeDriveUrl) }
-                    )
-                }
-            } else {
-                StripeBadge(
-                    text = "Missing — required",
-                    background = JobboardTokens.UnreadPillBg,
-                    foreground = JobboardTokens.UnreadPillFg,
-                    border = JobboardTokens.UnreadPillBorder
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "View details ›",
-                color = JobboardTokens.Indigo,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
         }
     }
 }

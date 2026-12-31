@@ -6,9 +6,14 @@ import type {
   UpdateCompanyInput
 } from '@jobboard/shared';
 
+export type CompanySortOption = 'name' | 'recent' | 'apps' | 'cautious';
+
 export interface CompanyListFilters {
   query?: string;
   archived?: boolean;
+  cautious?: boolean;
+  hasApplications?: boolean;
+  sort?: CompanySortOption;
 }
 
 export interface CompanyRepository {

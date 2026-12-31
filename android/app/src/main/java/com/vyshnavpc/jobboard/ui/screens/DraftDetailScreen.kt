@@ -47,6 +47,7 @@ fun DraftDetailScreen(
     val scope = rememberCoroutineScope()
 
     var detail by remember { mutableStateOf<JobApplicationDetail?>(null) }
+    var cautiousMatches by remember { mutableStateOf<List<CautiousApplicationMatch>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var activeTab by remember { mutableStateOf(DraftDetailTab.VIEW) }
@@ -106,6 +107,12 @@ fun DraftDetailScreen(
             val loaded = container.workspaceRepository.fetchJobDetail(draftId)
             detail = loaded
             syncFromDetail(loaded)
+            cautiousMatches = runCatching {
+                container.workspaceRepository.fetchCautiousMatches(
+                    companyId = loaded.company.id,
+                    hrIds = loaded.hrContacts.map { it.id }
+                )
+            }.getOrDefault(emptyList())
         } catch (ex: Exception) {
             errorMessage = ex.message ?: "Unable to load draft details."
         } finally {
@@ -345,6 +352,18 @@ fun DraftDetailScreen(
                         }
                     }
                 }
+            }
+
+            if (cautiousMatches.isNotEmpty()) {
+                CautionMatchesBanner(
+                    heading = if (cautiousMatches.size == 1) {
+                        "Caution: A linked company or HR contact has a flagged application"
+                    } else {
+                        "Caution: Linked company or HR contacts have ${cautiousMatches.size} flagged applications"
+                    },
+                    description = "Review these flagged applications before moving this draft to Applications.",
+                    matches = cautiousMatches
+                )
             }
 
             if (effectiveTab == DraftDetailTab.VIEW) {
@@ -824,7 +843,14 @@ private fun DraftViewContent(
             DetailGridCard {
                 DetailGridRow(
                     leftLabel = "Company",
-                    leftContent = { GridValueText(detail.company.name, emphasize = true) },
+                    leftContent = {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            GridValueText(detail.company.name, emphasize = true)
+                            if (detail.company.cautiousApplicationCount > 0) {
+                                CautionBadge(count = detail.company.cautiousApplicationCount)
+                            }
+                        }
+                    },
                     rightLabel = "Industry",
                     rightContent = { GridValueText(detail.company.industry ?: "—") }
                 )
@@ -875,29 +901,28 @@ private fun DraftViewContent(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     detail.hrContacts.forEach { hr ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(JobboardTokens.SurfaceTint)
-                                .border(1.dp, JobboardTokens.Border, JobboardTokens.SharpShape)
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            StripeLinkTextButton(hr.fullName, onClick = { onOpenHr(hr.id) })
-                            Text(
-                                text = listOfNotNull(hr.roleTitle ?: "HR Contact", hr.email, hr.phone).joinToString(" • "),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            if (!hr.notes.isNullOrBlank()) {
-                                Text(hr.notes, style = MaterialTheme.typography.bodySmall)
+                        val emails = hr.resolvedEmails
+                        val phones = hr.resolvedPhones
+                        StripeRecordCard(
+                            title = hr.fullName,
+                            subtitle = hr.roleTitle ?: "HR Contact",
+                            isCautious = hr.cautiousApplicationCount > 0,
+                            onClick = { onOpenHr(hr.id) },
+                            badge = if (hr.cautiousApplicationCount > 0) {
+                                { CautionBadge(count = hr.cautiousApplicationCount) }
+                            } else null,
+                            metaLines = buildList {
+                                if (emails.isNotEmpty()) add("Email: ${emails.joinToString(", ")}")
+                                if (phones.isNotEmpty()) add("Phone: ${phones.joinToString(", ")}")
+                                if (!hr.notes.isNullOrBlank()) add(hr.notes)
+                            },
+                            actions = {
+                                if (!hr.linkedinUrl.isNullOrBlank()) {
+                                    RecordActionLink("LinkedIn ↗", onClick = { onOpenUrl(hr.linkedinUrl) })
+                                }
+                                RecordActionLink("Details ›", color = JobboardTokens.Navy, onClick = { onOpenHr(hr.id) })
                             }
-                            if (!hr.linkedinUrl.isNullOrBlank()) {
-                                StripeLinkTextButton(
-                                    text = "LinkedIn Profile ↗",
-                                    onClick = { onOpenUrl(hr.linkedinUrl) }
-                                )
-                            }
-                        }
+                        )
                     }
                 }
             }

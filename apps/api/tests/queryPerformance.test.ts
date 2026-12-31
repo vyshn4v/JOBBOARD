@@ -253,6 +253,31 @@ test('PgHrRepository and PgCompanyRepository include cross-company application H
   assert.match(companySql, /j\.company_id = c\.id/);
   assert.match(companySql, /LEFT JOIN LATERAL/);
   assert.match(hrQueries[0]!.sql, /LEFT JOIN LATERAL/);
+
+  const companyFilterQueries: string[] = [];
+  const companyFilterPool = {
+    query: async (sql: string) => {
+      companyFilterQueries.push(sql);
+      return { rows: [] };
+    }
+  } as unknown as Pool;
+  const companyRepo = new PgCompanyRepository(companyFilterPool);
+  await companyRepo.listByUser(USER_ID, { cautious: true, hasApplications: true, sort: 'cautious' });
+  await companyRepo.listByUser(USER_ID, { cautious: false, hasApplications: false, sort: 'apps' });
+  await companyRepo.listPageByUser(
+    USER_ID,
+    { cautious: true, sort: 'recent' },
+    { page: 1, limit: 10 }
+  );
+  assert.match(companyFilterQueries[0]!, /EXISTS\s*\(\s*SELECT 1\s*FROM job_applications jc/);
+  assert.match(companyFilterQueries[0]!, /jc\.cautioned_at IS NOT NULL/);
+  assert.match(companyFilterQueries[0]!, /EXISTS\s*\(\s*SELECT 1\s*FROM job_applications ja/);
+  assert.match(companyFilterQueries[0]!, /ORDER BY COALESCE\(app_counts\.cautious_application_count, 0\) DESC/);
+  assert.match(companyFilterQueries[1]!, /NOT EXISTS\s*\(\s*SELECT 1\s*FROM job_applications jc/);
+  assert.match(companyFilterQueries[1]!, /NOT EXISTS\s*\(\s*SELECT 1\s*FROM job_applications ja/);
+  assert.match(companyFilterQueries[1]!, /ORDER BY COALESCE\(app_counts\.application_count, 0\) DESC/);
+  assert.match(companyFilterQueries[2]!, /COUNT\(\*\)::int AS total_count/);
+  assert.match(companyFilterQueries[3]!, /ORDER BY c\.created_at DESC/);
 });
 
 test('PgHackerNewsRepository.getDigestState aggregates all counts in one scan and avoids redundant sort', async () => {

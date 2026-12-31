@@ -11,6 +11,7 @@
 2. `npm run build` for `packages/shared`, `apps/api`, and `apps/web` (once created).
 3. `npm test` for unit and integration tests.
 4. Zero-comment verification scan across `apps/`, `packages/`, and `prototype/`.
+5. For any UI change: verify matching changes in `android/`, run `android\gradlew.bat testDebugUnitTest assembleDebug`, copy `android/app/build/outputs/apk/debug/app-debug.apk` to `apps/web/public/downloads/jobboard.apk`, run `npm run build`, and confirm `apps/web/dist/downloads/jobboard.apk` matches the built APK.
 
 ## Non-Functional Benchmarks (Phase 4 & Phase 6)
 

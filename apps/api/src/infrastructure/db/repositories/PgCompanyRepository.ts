@@ -8,7 +8,8 @@ import type {
 import type { Pool } from 'pg';
 import type {
   CompanyListFilters,
-  CompanyRepository
+  CompanyRepository,
+  CompanySortOption
 } from '../../../domain/repositories/CompanyRepository.js';
 import {
   isUuid,
@@ -142,6 +143,42 @@ function buildCompanyWhere(
     isArchived ? 'c.archived_at IS NOT NULL' : 'c.archived_at IS NULL'
   ];
 
+  if (filters?.cautious === true) {
+    whereParts.push(
+      `EXISTS (
+        SELECT 1
+        FROM job_applications jc
+        WHERE jc.company_id = c.id AND jc.user_id = c.user_id AND jc.cautioned_at IS NOT NULL
+      )`
+    );
+  } else if (filters?.cautious === false) {
+    whereParts.push(
+      `NOT EXISTS (
+        SELECT 1
+        FROM job_applications jc
+        WHERE jc.company_id = c.id AND jc.user_id = c.user_id AND jc.cautioned_at IS NOT NULL
+      )`
+    );
+  }
+
+  if (filters?.hasApplications === true) {
+    whereParts.push(
+      `EXISTS (
+        SELECT 1
+        FROM job_applications ja
+        WHERE ja.company_id = c.id AND ja.user_id = c.user_id
+      )`
+    );
+  } else if (filters?.hasApplications === false) {
+    whereParts.push(
+      `NOT EXISTS (
+        SELECT 1
+        FROM job_applications ja
+        WHERE ja.company_id = c.id AND ja.user_id = c.user_id
+      )`
+    );
+  }
+
   if (filters?.query && filters.query.trim().length > 0) {
     params.push(`%${filters.query.trim()}%`);
     const idx = params.length;
@@ -162,7 +199,16 @@ function buildCompanyWhere(
   return { whereClause: whereParts.join(' AND '), params, isArchived };
 }
 
-function getCompanyOrderBy(isArchived: boolean): string {
+function getCompanyOrderBy(isArchived: boolean, sort?: CompanySortOption): string {
+  if (sort === 'recent') {
+    return 'ORDER BY c.created_at DESC, c.name ASC, c.id ASC';
+  }
+  if (sort === 'apps') {
+    return 'ORDER BY COALESCE(app_counts.application_count, 0) DESC, c.name ASC, c.id ASC';
+  }
+  if (sort === 'cautious') {
+    return 'ORDER BY COALESCE(app_counts.cautious_application_count, 0) DESC, c.name ASC, c.id ASC';
+  }
   return isArchived
     ? 'ORDER BY c.archived_at DESC, c.name ASC, c.created_at DESC, c.id ASC'
     : 'ORDER BY c.name ASC, c.created_at DESC, c.id ASC';
@@ -184,7 +230,7 @@ export class PgCompanyRepository implements CompanyRepository {
     const result = await db.query<CompanyDtoRow>(
       `${COMPANY_SELECT_SQL}
        WHERE ${whereClause}
-       ${getCompanyOrderBy(isArchived)}`,
+       ${getCompanyOrderBy(isArchived, filters?.sort)}`,
       params
     );
 
@@ -226,7 +272,7 @@ export class PgCompanyRepository implements CompanyRepository {
     const result = await db.query<CompanyDtoRow>(
       `${COMPANY_SELECT_SQL}
        WHERE ${whereClause}
-       ${getCompanyOrderBy(isArchived)}
+       ${getCompanyOrderBy(isArchived, filters.sort)}
        LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
       pageParams
     );

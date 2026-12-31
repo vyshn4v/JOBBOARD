@@ -1,20 +1,13 @@
 package com.vyshnavpc.jobboard.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vyshnavpc.jobboard.AppContainer
@@ -36,6 +29,7 @@ fun ApplicationsScreen(
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("ALL") }
     var companyFilter by remember { mutableStateOf("ALL") }
+    var cautionFilter by remember { mutableStateOf(CompanyCautionFilter.ALL) }
     var sortBy by remember { mutableStateOf(JobSortOption.RECENT) }
     var showFilters by remember { mutableStateOf(false) }
 
@@ -44,7 +38,7 @@ fun ApplicationsScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var reloadNonce by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(searchQuery, statusFilter, companyFilter, sortBy, sharedDataVersion, reloadNonce) {
+    LaunchedEffect(searchQuery, statusFilter, companyFilter, cautionFilter, sortBy, sharedDataVersion, reloadNonce) {
         delay(if (searchQuery.isEmpty()) 0L else 180L)
         loading = true
         errorMessage = null
@@ -54,7 +48,12 @@ fun ApplicationsScreen(
                 companyId = companyFilter,
                 query = searchQuery,
                 sort = sortBy.apiValue,
-                archived = false
+                archived = false,
+                cautious = when (cautionFilter) {
+                    CompanyCautionFilter.ALL -> null
+                    CompanyCautionFilter.CAUTIOUS -> true
+                    CompanyCautionFilter.CLEAR -> false
+                }
             )
         } catch (ex: Exception) {
             errorMessage = ex.message ?: "Unable to load applications."
@@ -63,7 +62,12 @@ fun ApplicationsScreen(
         }
     }
 
-    val hasActiveFilters = searchQuery.isNotBlank() || statusFilter != "ALL" || companyFilter != "ALL" || sortBy != JobSortOption.RECENT
+    val hasActiveFilters =
+        searchQuery.isNotBlank() ||
+            statusFilter != "ALL" ||
+            companyFilter != "ALL" ||
+            cautionFilter != CompanyCautionFilter.ALL ||
+            sortBy != JobSortOption.RECENT
 
     LazyColumn(
         modifier = Modifier
@@ -133,6 +137,15 @@ fun ApplicationsScreen(
                             onSelect = { companyFilter = it }
                         )
                         StripeSelectField(
+                            label = "Caution flag",
+                            selectedLabel = cautionFilter.label,
+                            options = CompanyCautionFilter.entries.map { it.apiValue to it.label },
+                            onSelect = { selected ->
+                                cautionFilter = CompanyCautionFilter.entries.firstOrNull { it.apiValue == selected }
+                                    ?: CompanyCautionFilter.ALL
+                            }
+                        )
+                        StripeSelectField(
                             label = "Sort by",
                             selectedLabel = "Sort: ${sortBy.label}",
                             options = JobSortOption.entries.map { it.apiValue to "Sort: ${it.label}" },
@@ -147,6 +160,7 @@ fun ApplicationsScreen(
                                     searchQuery = ""
                                     statusFilter = "ALL"
                                     companyFilter = "ALL"
+                                    cautionFilter = CompanyCautionFilter.ALL
                                     sortBy = JobSortOption.RECENT
                                 }
                             )
@@ -186,144 +200,74 @@ fun ApplicationsScreen(
                 key = { it.id },
                 contentType = { "job_row" }
             ) { job ->
-                JobRowCard(
-                    job = job,
-                    onClick = { onOpenDetail(job.id) },
-                    onOpenUrl = { url ->
-                        if (!SafeUrlLauncher.openExternal(context, url)) {
-                            onNotify("Unable to open link safely.", true)
-                        }
+                val isCautious = !job.cautionedAt.isNullOrBlank()
+                val metaLines = buildList {
+                    if (job.hrContacts.isNotEmpty()) {
+                        add("HR: ${job.hrContacts.joinToString(", ") { it.fullName }}")
                     }
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun JobRowCard(
-    job: JobApplicationListItem,
-    onClick: () -> Unit,
-    onOpenUrl: (String) -> Unit
-) {
-    val hasLinks = !job.websiteUrl.isNullOrBlank() ||
-        !job.jobUrl.isNullOrBlank() ||
-        !job.resumeDriveUrl.isNullOrBlank()
-    val hasSecondaryRow = job.hrContacts.isNotEmpty() || hasLinks
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, JobboardTokens.Border, JobboardTokens.SharpShape)
-            .background(JobboardTokens.Bg)
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(JobboardTokens.SurfaceTint)
-                .padding(horizontal = 11.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = job.jobTitle,
-                    color = JobboardTokens.Indigo,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "${job.companyName} · ${job.workMode ?: "Unspecified"} · ${job.appliedAt}",
-                    style = TextStyle(
-                        color = JobboardTokens.Slate,
-                        fontSize = 11.5.sp,
-                        fontFeatureSettings = JobboardTokens.TabularStyle
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            StatusBadge(status = job.status)
-        }
-        if (hasSecondaryRow) {
-            HorizontalDivider(color = JobboardTokens.Border)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                if (job.hrContacts.isNotEmpty()) {
-                    Text(
-                        text = "HR: ${job.hrContacts.joinToString(", ") { it.fullName }}",
-                        color = JobboardTokens.Muted,
-                        fontSize = 11.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
-                if (hasLinks) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
+                StripeRecordCard(
+                    title = job.jobTitle,
+                    subtitle = "${job.companyName} · ${job.workMode ?: "Unspecified"} · ${job.appliedAt}",
+                    isCautious = isCautious,
+                    onClick = { onOpenDetail(job.id) },
+                    badge = { StatusBadge(status = job.status) },
+                    headerExtra = if (isCautious) {
+                        {
+                            CautionBadge()
+                            if (!job.cautionReason.isNullOrBlank()) {
+                                Text(
+                                    text = job.cautionReason,
+                                    color = JobboardTokens.WarningStrong,
+                                    fontSize = 11.5.sp
+                                )
+                            }
+                        }
+                    } else null,
+                    metaLines = metaLines,
+                    actions = {
                         if (!job.websiteUrl.isNullOrBlank()) {
-                            CompactMetaLink(
+                            RecordActionLink(
                                 text = Validators.formatHostPath(job.websiteUrl).take(22),
-                                onClick = { onOpenUrl(job.websiteUrl) }
+                                onClick = {
+                                    if (!SafeUrlLauncher.openExternal(context, job.websiteUrl)) {
+                                        onNotify("Unable to open link safely.", true)
+                                    }
+                                }
                             )
                         }
                         if (!job.jobUrl.isNullOrBlank()) {
-                            CompactMetaLink(
+                            RecordActionLink(
                                 text = "Job Link ↗",
-                                onClick = { onOpenUrl(job.jobUrl) }
+                                onClick = {
+                                    if (!SafeUrlLauncher.openExternal(context, job.jobUrl)) {
+                                        onNotify("Unable to open link safely.", true)
+                                    }
+                                }
                             )
                         }
                         if (!job.resumeDriveUrl.isNullOrBlank()) {
-                            CompactMetaLink(
+                            RecordActionLink(
                                 text = buildString {
                                     append(job.resumeTitle ?: "Resume")
                                     if (job.resumeVersion != null) append(" v${job.resumeVersion}")
                                 }.take(22),
                                 color = JobboardTokens.Slate,
-                                onClick = { onOpenUrl(job.resumeDriveUrl) }
+                                onClick = {
+                                    if (!SafeUrlLauncher.openExternal(context, job.resumeDriveUrl)) {
+                                        onNotify("Unable to open link safely.", true)
+                                    }
+                                }
                             )
                         }
-                        CompactMetaLink(
+                        RecordActionLink(
                             text = "Details ›",
                             color = JobboardTokens.Navy,
-                            onClick = onClick
+                            onClick = { onOpenDetail(job.id) }
                         )
                     }
-                }
+                )
             }
         }
     }
-}
-
-@Composable
-private fun CompactMetaLink(
-    text: String,
-    color: androidx.compose.ui.graphics.Color = JobboardTokens.Indigo,
-    onClick: () -> Unit
-) {
-    Text(
-        text = text,
-        color = color,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .clickable(onClick = onClick)
-            .padding(vertical = 2.dp)
-    )
 }
