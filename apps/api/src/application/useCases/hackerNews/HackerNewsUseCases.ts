@@ -9,7 +9,8 @@ import type {
 } from '@jobboard/shared';
 import type {
   HackerNewsDigestState,
-  HackerNewsStory
+  HackerNewsStory,
+  ParsedHackerNewsStory
 } from '../../../domain/entities/HackerNews.js';
 import { DomainError } from '../../../domain/errors/DomainError.js';
 import type {
@@ -52,6 +53,8 @@ const DEFAULT_SYNC_INTERVAL_MINUTES = 30;
 const DEFAULT_MAX_SYNC_PAGES = 3;
 const DEFAULT_EMAIL_LIMIT = 30;
 const DEFAULT_PAGE_DELAY_MS = 250;
+const DEFAULT_ID_BATCH_SIZE = 30;
+const SYNC_JITTER_GRACE_MS = 60_000;
 const MAX_READ_BATCH_SIZE = 300;
 const HN_ID_PATTERN = /^\d+$/;
 
@@ -253,43 +256,16 @@ export class SyncHackerNewsUseCase {
   ) {}
 
   async execute(): Promise<HackerNewsSyncResultDto> {
-    const maxPages = getMaxSyncPages(this.config);
     const syncedAt = this.nowFn();
-    const visitedUrls = new Set<string>();
-    let currentUrl: string | null = HN_NEWEST_URL;
     let fetchedCount = 0;
 
     try {
-      for (let pageIndex = 0; pageIndex < maxPages && currentUrl !== null; pageIndex += 1) {
-        if (visitedUrls.has(currentUrl)) {
-          break;
-        }
-        visitedUrls.add(currentUrl);
-
-        if (pageIndex > 0) {
-          await this.sleepFn(this.pageDelayMs);
-        }
-
-        const page = await this.feedClient.fetchNewestPage(currentUrl);
-        if (pageIndex === 0 && page.stories.length === 0) {
-          throw new DomainError('EXTERNAL_SERVICE', 'Hacker News returned no newest stories.');
-        }
-        if (page.stories.length === 0) {
-          break;
-        }
-
-        const existingIds = await this.repository.findExistingIds(
-          page.stories.map((story) => story.hnId)
-        );
-        await this.repository.upsertStories(page.stories, syncedAt, pageIndex === 0);
-        fetchedCount += page.stories.length;
-
-        if (page.stories.some((story) => existingIds.has(story.hnId))) {
-          break;
-        }
-
-        currentUrl = page.nextPageUrl;
-      }
+      const fetchNewestIds = this.feedClient.fetchNewestIds?.bind(this.feedClient);
+      const fetchStoriesByIds = this.feedClient.fetchStoriesByIds?.bind(this.feedClient);
+      fetchedCount =
+        fetchNewestIds && fetchStoriesByIds
+          ? await this.syncFromIdFeed(syncedAt, fetchNewestIds, fetchStoriesByIds)
+          : await this.syncFromPages(syncedAt);
 
       await this.repository.updateDigestState({
         lastSyncedAt: syncedAt,
@@ -312,6 +288,97 @@ export class SyncHackerNewsUseCase {
       fetchedCount,
       newCount: state.newCount
     };
+  }
+
+  private async syncFromIdFeed(
+    syncedAt: Date,
+    fetchNewestIds: () => Promise<string[]>,
+    fetchStoriesByIds: (ids: string[], startRank?: number) => Promise<ParsedHackerNewsStory[]>
+  ): Promise<number> {
+    const allIds = await fetchNewestIds();
+    if (allIds.length === 0) {
+      throw new DomainError('EXTERNAL_SERVICE', 'Hacker News returned no newest stories.');
+    }
+
+    const existingIds = await this.repository.findExistingIds(allIds);
+    const unseenEntries = allIds
+      .map((id, index) => ({ id, index }))
+      .filter((entry) => !existingIds.has(entry.id));
+
+    if (unseenEntries.length === 0) {
+      const refreshIds = allIds.slice(0, Math.min(DEFAULT_ID_BATCH_SIZE, allIds.length));
+      const stories = await fetchStoriesByIds(refreshIds, 1);
+      if (stories.length > 0) {
+        await this.repository.upsertStories(stories, syncedAt, true);
+      }
+      return stories.length;
+    }
+
+    const oldestFirst = unseenEntries.slice().reverse();
+    let fetchedCount = 0;
+
+    for (let offset = 0; offset < oldestFirst.length; offset += DEFAULT_ID_BATCH_SIZE) {
+      if (offset > 0) {
+        await this.sleepFn(this.pageDelayMs);
+      }
+      const batch = oldestFirst.slice(offset, offset + DEFAULT_ID_BATCH_SIZE);
+      const indexById = new Map(batch.map((entry) => [entry.id, entry.index]));
+      const rawStories = await fetchStoriesByIds(
+        batch.map((entry) => entry.id),
+        1
+      );
+      const stories = rawStories.map((story) => ({
+        ...story,
+        rank: (indexById.get(story.hnId) ?? 0) + 1
+      }));
+      const isTopBatch = batch.some((entry) => entry.index === 0);
+      if (stories.length > 0) {
+        await this.repository.upsertStories(stories, syncedAt, isTopBatch);
+        fetchedCount += stories.length;
+      }
+    }
+
+    return fetchedCount;
+  }
+
+  private async syncFromPages(syncedAt: Date): Promise<number> {
+    const maxPages = getMaxSyncPages(this.config);
+    const visitedUrls = new Set<string>();
+    let currentUrl: string | null = HN_NEWEST_URL;
+    let fetchedCount = 0;
+
+    for (let pageIndex = 0; pageIndex < maxPages && currentUrl !== null; pageIndex += 1) {
+      if (visitedUrls.has(currentUrl)) {
+        break;
+      }
+      visitedUrls.add(currentUrl);
+
+      if (pageIndex > 0) {
+        await this.sleepFn(this.pageDelayMs);
+      }
+
+      const page = await this.feedClient.fetchNewestPage(currentUrl);
+      if (pageIndex === 0 && page.stories.length === 0) {
+        throw new DomainError('EXTERNAL_SERVICE', 'Hacker News returned no newest stories.');
+      }
+      if (page.stories.length === 0) {
+        break;
+      }
+
+      const existingIds = await this.repository.findExistingIds(
+        page.stories.map((story) => story.hnId)
+      );
+      await this.repository.upsertStories(page.stories, syncedAt, pageIndex === 0);
+      fetchedCount += page.stories.length;
+
+      if (page.stories.some((story) => existingIds.has(story.hnId))) {
+        break;
+      }
+
+      currentUrl = page.nextPageUrl;
+    }
+
+    return fetchedCount;
   }
 }
 
@@ -541,10 +608,11 @@ export class RunScheduledHackerNewsSyncUseCase {
 
   async execute(): Promise<'skipped' | 'synced'> {
     const intervalMs = getSyncIntervalMinutes(this.config) * 60_000;
+    const graceMs = Math.min(SYNC_JITTER_GRACE_MS, Math.floor(intervalMs * 0.05));
     const state = await this.repository.getDigestState();
     const nowMs = this.nowFn().getTime();
 
-    if (state.lastSyncedAt && nowMs - state.lastSyncedAt.getTime() < intervalMs) {
+    if (state.lastSyncedAt && nowMs - state.lastSyncedAt.getTime() < intervalMs - graceMs) {
       return 'skipped';
     }
 

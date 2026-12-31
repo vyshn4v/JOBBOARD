@@ -142,7 +142,7 @@ import { GoogleDriveClient } from '../../infrastructure/google/GoogleDriveClient
 import { GoogleOAuthClient } from '../../infrastructure/google/GoogleOAuthClient.js';
 import { AiSolutionClient } from '../../infrastructure/ai/AiSolutionClient.js';
 import { SmtpEmailClient } from '../../infrastructure/email/SmtpEmailClient.js';
-import { HackerNewsHtmlClient } from '../../infrastructure/hackerNews/HackerNewsHtmlClient.js';
+import { HackerNewsFirebaseClient } from '../../infrastructure/hackerNews/HackerNewsFirebaseClient.js';
 import { HackerNewsScheduler } from '../../infrastructure/hackerNews/HackerNewsScheduler.js';
 import { StaleApplicationScheduler } from '../../infrastructure/jobs/StaleApplicationScheduler.js';
 import { LeetCodeGraphqlClient } from '../../infrastructure/leetcode/LeetCodeGraphqlClient.js';
@@ -254,7 +254,7 @@ export function createAppServer(overrides: AppServerOverrides = {}) {
       openrouterModel: env.openrouterModel,
       openrouterModels: env.openrouterModels
     });
-  const hackerNewsFeed = overrides.hackerNewsFeed ?? new HackerNewsHtmlClient();
+  const hackerNewsFeed = overrides.hackerNewsFeed ?? new HackerNewsFirebaseClient();
   const emailSender =
     overrides.emailSender ??
     new SmtpEmailClient({

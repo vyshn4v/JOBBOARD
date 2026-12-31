@@ -3,7 +3,7 @@ import type {
   RunScheduledHackerNewsSyncUseCase
 } from '../../application/useCases/hackerNews/HackerNewsUseCases.js';
 
-const CHECK_INTERVAL_MS = 60_000;
+export const HN_SCHEDULER_CHECK_INTERVAL_MS = 30 * 60_000;
 const SYNC_ERROR_RETRY_COOLDOWN_MS = 10 * 60_000;
 const DIGEST_ERROR_RETRY_COOLDOWN_MS = 30 * 60_000;
 
@@ -27,7 +27,7 @@ export class HackerNewsScheduler {
     }
     this.timer = setInterval(() => {
       void this.tick();
-    }, CHECK_INTERVAL_MS);
+    }, HN_SCHEDULER_CHECK_INTERVAL_MS);
     this.timer.unref();
     void this.tick();
   }
